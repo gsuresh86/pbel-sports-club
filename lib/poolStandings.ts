@@ -217,6 +217,24 @@ export function computeTeamPoolStandings(
     const tieRubbers = rubbersByParent.get(tie.id) ?? [];
     if (!isTeamTieResolved(tie, tieRubbers)) continue;
 
+    // Whole-team sports (volleyball, throwball) are one match with set scores,
+    // not a rubber series. Score them from the tie itself.
+    if (tieRubbers.length === 0) {
+      const p1Sets = tie.player1Score ?? 0;
+      const p2Sets = tie.player2Score ?? 0;
+      const decidedByWinner = tie.winner === tie.player1Name || tie.winner === tie.player2Name;
+      const decidedBySets = p1Sets !== p2Sets;
+      if (!decidedByWinner && !decidedBySets) continue;
+      const { p1, p2 } = setPoints(tie);
+      const p1Won = decidedByWinner ? tie.winner === tie.player1Name : p1Sets > p2Sets;
+      if (p1Won) {
+        applyIndividualResult(map, tie.player1Id, tie.player2Id, tie.player1Name, tie.player2Name, p1Sets, p2Sets, p1, p2);
+      } else {
+        applyIndividualResult(map, tie.player2Id, tie.player1Id, tie.player2Name, tie.player1Name, p2Sets, p1Sets, p2, p1);
+      }
+      continue;
+    }
+
     let team1Rubbers: number;
     let team2Rubbers: number;
     if (tie.status === 'completed' && tie.player1Score != null && tie.player2Score != null) {

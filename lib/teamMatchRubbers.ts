@@ -3,6 +3,17 @@ import { formatMatchSideLabel } from '@/lib/utils';
 
 export type RubberType = 'doubles' | 'single';
 
+/** Sports whose team matches are a series of singles and doubles rubbers. */
+const RUBBER_LINEUP_SPORTS = new Set(['badminton', 'table-tennis']);
+
+/**
+ * Volleyball, throwball, and other whole-team sports play one match between
+ * two squads. They do not assign players to individual rubbers.
+ */
+export function sportUsesRubberLineup(sport: string | null | undefined): boolean {
+  return !!sport && RUBBER_LINEUP_SPORTS.has(sport);
+}
+
 export const TEAM_RUBBER_SEQUENCE: ReadonlyArray<{ rubberNumber: number; rubberType: RubberType }> = [
   { rubberNumber: 1, rubberType: 'doubles' },
   { rubberNumber: 2, rubberType: 'single' },

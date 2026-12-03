@@ -56,6 +56,7 @@ import {
   isTeamTieMatch,
   isRubberMatch,
   countRubbersWon,
+  sportUsesRubberLineup,
 } from '@/lib/teamMatchRubbers';
 import { isTeamCategory } from '@/lib/poolStandings';
 import { getFormatLabel, MATCH_FORMAT_SELECT_OPTIONS, resolveMatchFormat, type MatchFormat } from '@/lib/match-scoring';
@@ -503,10 +504,13 @@ export default function MatchesPage() {
   };
 
   const [lineupMatch, setLineupMatch] = useState<Match | null>(null);
+  const usesRubberLineup = sportUsesRubberLineup(tournament?.sport);
+  const isRubberLineupMatch = (match: Match) =>
+    usesRubberLineup && isTeamTieMatch(match, teamIds);
 
   // Match action handlers
   const handleStartMatch = async (match: Match) => {
-    if (isTeamTieMatch(match, teamIds) && !match.rubbersGenerated) {
+    if (isRubberLineupMatch(match) && !match.rubbersGenerated) {
       setLineupMatch(match);
       return;
     }
@@ -530,7 +534,7 @@ export default function MatchesPage() {
         lastUpdated: new Date(),
       });
       invalidateTournament(tournamentId);
-      if (!isTeamTieMatch(match, teamIds)) {
+      if (!isRubberLineupMatch(match)) {
         router.push(adminMatchScorePath(match.id, tournamentId));
       }
     } catch (e) {
@@ -540,7 +544,7 @@ export default function MatchesPage() {
   };
 
   const handleCompleteMatch = async (match: Match) => {
-    const isTeamMatch = isTeamTieMatch(match, teamIds);
+    const isTeamMatch = isRubberLineupMatch(match);
     let winner = match.winner ?? '';
     let p1Score = match.player1Score;
     let p2Score = match.player2Score;
@@ -693,7 +697,7 @@ export default function MatchesPage() {
   };
 
   const renderLineupButton = (match: Match, compact = false) => {
-    if (!isTeamTieMatch(match, teamIds) || !match.rubbersGenerated) return null;
+    if (!isRubberLineupMatch(match) || !match.rubbersGenerated) return null;
     return (
       <Button
         size="sm"
@@ -709,7 +713,7 @@ export default function MatchesPage() {
 
   // Reusable score display
   const renderScore = (match: Match) => {
-    if (isTeamTieMatch(match, teamIds)) return renderTeamTieScore(match);
+    if (isRubberLineupMatch(match)) return renderTeamTieScore(match);
     if (match.status === 'completed')
       return <span className="font-semibold">{match.player1Score ?? '-'}-{match.player2Score ?? '-'}</span>;
     if (match.status === 'live' && match.sets?.length)
@@ -725,8 +729,8 @@ export default function MatchesPage() {
         title="Matches"
         subtitle={`Showing ${filteredMatches.length} of ${totalMatches}`}
         toolbar={
-          <>
-            <div className="relative w-full sm:w-56">
+          <div className="flex w-full min-w-0 items-center gap-2 overflow-x-auto">
+            <div className="relative w-44 shrink-0 sm:w-52">
               <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground pointer-events-none" />
               <input
                 type="text"
@@ -738,7 +742,7 @@ export default function MatchesPage() {
             </div>
 
             <Select value={roundFilter} onValueChange={setRoundFilter}>
-              <SelectTrigger className={cn(adminFilterSelectClass, 'w-full sm:w-36')}>
+              <SelectTrigger className={cn(adminFilterSelectClass, 'w-32 shrink-0')}>
                 <SelectValue placeholder="Round / Pool" />
               </SelectTrigger>
               <SelectContent>
@@ -749,7 +753,7 @@ export default function MatchesPage() {
 
             {distinctCategories.length > 0 && (
               <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                <SelectTrigger className={cn(adminFilterSelectClass, 'w-full sm:w-40')}>
+                <SelectTrigger className={cn(adminFilterSelectClass, 'w-36 shrink-0')}>
                   <SelectValue placeholder="Category" />
                 </SelectTrigger>
                 <SelectContent>
@@ -765,7 +769,7 @@ export default function MatchesPage() {
 
             {distinctFormats.length > 0 && (
               <Select value={formatFilter} onValueChange={setFormatFilter}>
-                <SelectTrigger className={cn(adminFilterSelectClass, 'w-full sm:w-40')}>
+                <SelectTrigger className={cn(adminFilterSelectClass, 'w-36 shrink-0')}>
                   <SelectValue placeholder="Format" />
                 </SelectTrigger>
                 <SelectContent>
@@ -780,7 +784,7 @@ export default function MatchesPage() {
             )}
 
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className={cn(adminFilterSelectClass, 'w-full sm:w-36')}>
+              <SelectTrigger className={cn(adminFilterSelectClass, 'w-32 shrink-0')}>
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -798,14 +802,16 @@ export default function MatchesPage() {
               value={dateFilter}
               onChange={setDateFilter}
               placeholder="Filter by date"
-              className="w-full sm:w-auto space-y-0"
-              triggerClassName="h-9 w-full sm:w-auto rounded-xl px-3 text-sm"
+              className="w-auto shrink-0 space-y-0"
+              triggerClassName="h-9 w-auto rounded-xl px-3 text-sm"
             />
 
             {anyFilterActive && (
               <button
+                type="button"
                 onClick={clearFilters}
-                title="Clear all filters"
+                title="Clear filters"
+                aria-label="Clear filters"
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               >
                 <FilterX className="h-3.5 w-3.5" />
@@ -814,15 +820,24 @@ export default function MatchesPage() {
 
             {isFullAdmin && (
               <>
-                <Button size="sm" className="h-9 rounded-xl bg-slate-900 text-white hover:bg-slate-800" onClick={() => setGenDrawerOpen(true)}>
-                  <Swords className="h-3.5 w-3.5 mr-1" />
-                  Generate
+                <Button
+                  type="button"
+                  size="icon"
+                  className="h-9 w-9 shrink-0 rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+                  onClick={() => setGenDrawerOpen(true)}
+                  title="Generate matches"
+                  aria-label="Generate matches"
+                >
+                  <Swords className="h-3.5 w-3.5" />
                 </Button>
                 {totalMatches > 0 && (
                   <Button
-                    size="sm"
+                    type="button"
+                    size="icon"
                     variant="outline"
-                    className="h-9 rounded-xl text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                    className="h-9 w-9 shrink-0 rounded-xl text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                    title="Clear all matches"
+                    aria-label="Clear all matches"
                     onClick={async () => {
                       if (!confirm(`Delete all ${totalMatches} match${totalMatches === 1 ? '' : 'es'} for this tournament? This cannot be undone.`)) return;
                       try {
@@ -834,13 +849,12 @@ export default function MatchesPage() {
                       }
                     }}
                   >
-                    <Trash2 className="h-3.5 w-3.5 mr-1" />
-                    Clear All
+                    <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 )}
               </>
             )}
-          </>
+          </div>
         }
       >
 
@@ -933,7 +947,7 @@ export default function MatchesPage() {
                       onClick={() => handleStartMatch(match)}
                     >
                       <Play className="h-3.5 w-3.5 mr-1" />
-                      {isTeamTieMatch(match, teamIds) && !match.rubbersGenerated ? 'Set Lineup' : 'Start'}
+                      {isRubberLineupMatch(match) && !match.rubbersGenerated ? 'Set Lineup' : 'Start'}
                     </Button>
                   )}
                   {canRunMatches && match.status === 'live' && (
@@ -947,7 +961,7 @@ export default function MatchesPage() {
                     </Button>
                   )}
                   {canRunMatches && match.status !== 'completed' && renderLineupButton(match, true)}
-                  {(match.status === 'scheduled' || match.status === 'live') && !isTeamTieMatch(match, teamIds) && (
+                  {(match.status === 'scheduled' || match.status === 'live') && !isRubberLineupMatch(match) && (
                     <Link href={adminMatchScorePath(match.id, tournamentId)} className="flex-1">
                       <Button size="sm" variant="outline" className="w-full min-h-11 h-auto text-xs touch-manipulation">
                         <Swords className="h-3.5 w-3.5 mr-1" />
@@ -955,7 +969,7 @@ export default function MatchesPage() {
                       </Button>
                     </Link>
                   )}
-                  {match.status === 'live' && !isTeamTieMatch(match, teamIds) && (
+                  {match.status === 'live' && !isRubberLineupMatch(match) && (
                     <Link href={scoreboardPath(match.id, tournamentId)} target="_blank" rel="noopener noreferrer">
                       <Button size="sm" variant="outline" className="min-h-11 h-11 w-11 p-0 flex-shrink-0 touch-manipulation" title="Open TV scoreboard">
                         <Monitor className="h-3.5 w-3.5" />
@@ -1061,7 +1075,12 @@ export default function MatchesPage() {
                         #{match.matchNumber}
                       </Link>
                       {isTeamTieMatch(match, teamIds) && (
-                        <Badge variant="outline" className="ml-1 text-[10px]">Team</Badge>
+                        <Badge
+                          variant="outline"
+                          className={cn(adminPillBadgeClass, 'ml-1 text-[10px] border-slate-300 bg-slate-50 text-slate-700')}
+                        >
+                          Team
+                        </Badge>
                       )}
                     </TableCell>
                     <TableCell className={adminTableCellClass}>{match.round}</TableCell>
@@ -1083,7 +1102,7 @@ export default function MatchesPage() {
                             onClick={() => handleStartMatch(match)}
                           >
                             <Play className="h-3 w-3 mr-1" />
-                            {isTeamTieMatch(match, teamIds) && !match.rubbersGenerated ? 'Lineup' : 'Start'}
+                            {isRubberLineupMatch(match) && !match.rubbersGenerated ? 'Lineup' : 'Start'}
                           </Button>
                         )}
                         {canRunMatches && match.status === 'live' && (
@@ -1097,7 +1116,7 @@ export default function MatchesPage() {
                           </Button>
                         )}
                         {canRunMatches && match.status !== 'completed' && renderLineupButton(match)}
-                        {(match.status === 'scheduled' || match.status === 'live') && !isTeamTieMatch(match, teamIds) && (
+                        {(match.status === 'scheduled' || match.status === 'live') && !isRubberLineupMatch(match) && (
                           <Link href={adminMatchScorePath(match.id, tournamentId)} className="inline-block">
                             <Button size="sm" variant="outline" className="h-8 rounded-xl px-2 text-xs touch-manipulation">
                               <Swords className="h-3 w-3 mr-1" />
@@ -1105,7 +1124,7 @@ export default function MatchesPage() {
                             </Button>
                           </Link>
                         )}
-                        {match.status === 'live' && !isTeamTieMatch(match, teamIds) && (
+                        {match.status === 'live' && !isRubberLineupMatch(match) && (
                           <Link href={scoreboardPath(match.id, tournamentId)} target="_blank" rel="noopener noreferrer" className="inline-block">
                             <Button size="sm" variant="ghost" className={adminIconButtonClass} title="Open TV scoreboard">
                               <Monitor className="h-3 w-3" />

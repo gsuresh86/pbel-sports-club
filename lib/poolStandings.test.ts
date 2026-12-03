@@ -97,6 +97,39 @@ test('computeTeamPoolStandings uses rubber wins for W/L and set points for NRR',
   assert.equal(alpha.pointDifference, 16);
 });
 
+test('computeTeamPoolStandings scores a whole-team match from its own sets', () => {
+  const pool: Pool = {
+    id: 'p1', tournamentId: 't1', name: 'Pool A', category: 'mens-team',
+    teams: ['t1', 't2'], maxTeams: 4, status: 'active', createdAt: new Date(), createdBy: 'u1',
+  };
+  const teams: Team[] = [
+    { id: 't1', tournamentId: 't1', name: 'Aces', category: 'mens-team', players: [], status: 'active', createdAt: new Date(), createdBy: 'u1' },
+    { id: 't2', tournamentId: 't1', name: 'Falcons', category: 'mens-team', players: [], status: 'active', createdAt: new Date(), createdBy: 'u1' },
+  ];
+  const tie: Match = {
+    id: 'm1', tournamentId: 't1', round: 'Pool A', matchNumber: 1,
+    player1Id: 't1', player1Name: 'Aces', player2Id: 't2', player2Name: 'Falcons',
+    player1Score: 3, player2Score: 1, winner: 'Aces', status: 'completed',
+    sets: [
+      { setNumber: 1, player1Score: 25, player2Score: 20 },
+      { setNumber: 2, player1Score: 25, player2Score: 22 },
+      { setNumber: 3, player1Score: 18, player2Score: 25 },
+      { setNumber: 4, player1Score: 25, player2Score: 17 },
+    ],
+    scheduledTime: new Date(), venue: 'Court', updatedAt: new Date(), createdBy: 'u1',
+  };
+  const rows = computeTeamPoolStandings(pool, [tie], teams);
+  const aces = rows.find(r => r.id === 't1')!;
+  const falcons = rows.find(r => r.id === 't2')!;
+  assert.equal(aces.won, 1);
+  assert.equal(falcons.lost, 1);
+  assert.equal(aces.points, 2);
+  assert.equal(aces.gamesWon, 3);
+  assert.equal(aces.gamesLost, 1);
+  assert.equal(aces.pointsFor, 93);
+  assert.equal(aces.pointsAgainst, 84);
+});
+
 test('isPoolPlayComplete is false until all individual pool matches are completed', () => {
   const pool: Pool = {
     id: 'p1', tournamentId: 't1', name: 'Pool A', category: 'mens-single',

@@ -21,7 +21,7 @@ import { ScoreboardDisplay } from '@/components/scoring/ScoreboardDisplay';
 import { TeamTieScoreboardDisplay } from '@/components/scoring/TeamTieScoreboardDisplay';
 import { resolveTournamentBannerUrl } from '@/lib/tournament-banner';
 import { fetchTournamentPublicPlayers, fetchTournamentTeams, toTournament } from '@/lib/tournament-api';
-import { countRubbersWon } from '@/lib/teamMatchRubbers';
+import { countRubbersWon, sportUsesRubberLineup } from '@/lib/teamMatchRubbers';
 import { getMatchLiveDisplayNames, resolveMatchWinnerDisplayName } from '@/lib/utils';
 import { resolveKnockoutMatchDisplayNames } from '@/lib/knockoutBracket';
 import { Match, Tournament, LiveScore, PublicPlayer, Team } from '@/types';
@@ -231,23 +231,23 @@ function ScoreboardPageInner() {
   useEffect(() => {
     if (resolvedMatch) {
       const regById = new Map(registrations.map(r => [r.id, r]));
-      if (resolvedMatch.matchKind === 'team-tie') {
+      if (resolvedMatch.matchKind === 'team-tie' && sportUsesRubberLineup(tournament?.sport)) {
         document.title = `${resolvedMatch.player1Name} vs ${resolvedMatch.player2Name} | Team Tie Scoreboard`;
       } else {
         const names = getMatchLiveDisplayNames(resolvedMatch, regById);
         document.title = `${names.player1Name} vs ${names.player2Name} | Live Scoreboard`;
       }
     }
-  }, [resolvedMatch, registrations]);
+  }, [resolvedMatch, registrations, tournament?.sport]);
 
   // The team-tie match whose rubbers determine the tie score: the match itself
   // when it's the tie, or the parent when this match is a rubber.
   const teamTieParentId = useMemo(() => {
-    if (!match) return null;
+    if (!sportUsesRubberLineup(tournament?.sport) || !match) return null;
     if (match.matchKind === 'team-tie') return match.id;
     if (match.matchKind === 'rubber' || match.parentMatchId) return match.parentMatchId ?? null;
     return null;
-  }, [match]);
+  }, [match, tournament?.sport]);
 
   // When viewing a rubber, watch the parent tie match to get the team names.
   useEffect(() => {
@@ -385,7 +385,7 @@ function ScoreboardPageInner() {
   const player1DisplayName = matchDisplayNames?.player1Name ?? match.player1Name;
   const player2DisplayName = matchDisplayNames?.player2Name ?? match.player2Name;
 
-  if (match.matchKind === 'team-tie' && teamMatchStats) {
+  if (sportUsesRubberLineup(tournament?.sport) && match.matchKind === 'team-tie' && teamMatchStats) {
     return (
       <TeamTieScoreboardDisplay
         tournamentName={tournament?.name ?? 'Tournament'}

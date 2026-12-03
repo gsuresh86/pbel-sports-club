@@ -47,7 +47,7 @@ import { TeamLogo } from '@/components/TeamLogo';
 import { formatCategoryLabel, categoriesMatch, isDoublesCategory, playerHeadcount, collectPublicCategorySlugs, uniqueCategoryPlayers, categoryAssignmentIds, countPublicCategoryPeople } from '@/lib/categoryLabels';
 import { isTeamCategory } from '@/lib/poolStandings';
 import { scoreboardPath } from '@/lib/tournament-banner';
-import { isRubberMatch, isTeamTieMatch, rubberTypeLabel } from '@/lib/teamMatchRubbers';
+import { isRubberMatch, isTeamTieMatch, rubberTypeLabel, sportUsesRubberLineup } from '@/lib/teamMatchRubbers';
 import { getMatchCardDisplayScores } from '@/lib/match-scoring';
 import { tournamentTabPath, type TournamentPublicTab } from '@/lib/tournament-public-tabs';
 import { buildCategoryPodiums } from '@/lib/categoryPodium';
@@ -1997,7 +1997,7 @@ function ResultMatchCard({
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const isTeamTie = isTeamTieMatch(match, teamIds);
+  const isTeamTie = isTeamTieMatch(match, teamIds) && sportUsesRubberLineup(tournament?.sport);
   const canExpand = isTeamTie && (rubbers.length > 0 || !!match.rubbersGenerated);
 
   return (

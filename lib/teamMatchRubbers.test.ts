@@ -4,9 +4,18 @@ import {
   TEAM_RUBBER_SEQUENCE,
   validateRubberLineup,
   lineupFromRubbers,
+  sportUsesRubberLineup,
   type RubberLineupSlot,
 } from './teamMatchRubbers';
 import type { Match } from '@/types';
+
+test('sportUsesRubberLineup is only for rubber sports', () => {
+  assert.equal(sportUsesRubberLineup('badminton'), true);
+  assert.equal(sportUsesRubberLineup('table-tennis'), true);
+  assert.equal(sportUsesRubberLineup('volleyball'), false);
+  assert.equal(sportUsesRubberLineup('throw-ball'), false);
+  assert.equal(sportUsesRubberLineup(undefined), false);
+});
 
 test('TEAM_RUBBER_SEQUENCE has 5 rubbers in doubles-single-doubles-single-doubles order', () => {
   assert.equal(TEAM_RUBBER_SEQUENCE.length, 5);

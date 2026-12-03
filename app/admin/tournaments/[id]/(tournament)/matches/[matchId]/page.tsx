@@ -49,6 +49,7 @@ import {
   isRubberMatch,
   countRubbersWon,
   rubberTypeLabel,
+  sportUsesRubberLineup,
 } from '@/lib/teamMatchRubbers';
 import { formatMatchSideLabel } from '@/lib/utils';
 import {
@@ -167,6 +168,7 @@ export default function MatchDetailPage() {
   }
 
   const isTeamMatch = isTeamTieMatch(match, teamIds);
+  const isRubberTeamMatch = isTeamMatch && sportUsesRubberLineup(tournament.sport);
   const side1 = resolveKnockoutBracketSide(match.player1Id, match.player1Name, match, allMatches)
     ?? formatMatchSideLabel(match, 1, regById);
   const side2 = resolveKnockoutBracketSide(match.player2Id, match.player2Name, match, allMatches)
@@ -269,7 +271,7 @@ export default function MatchDetailPage() {
         winner: winnerName, status: 'completed', updatedAt: new Date(),
         actualEndTime: new Date(),
       };
-      if (isTeamMatch) {
+      if (isRubberTeamMatch) {
         update.player1Score = rubberWins1;
         update.player2Score = rubberWins2;
       }
@@ -278,7 +280,7 @@ export default function MatchDetailPage() {
         ...match,
         status: 'completed',
         winner: winnerName,
-        ...(isTeamMatch && { player1Score: rubberWins1, player2Score: rubberWins2 }),
+        ...(isRubberTeamMatch && { player1Score: rubberWins1, player2Score: rubberWins2 }),
       });
       invalidate(tournamentId);
       setWinnerPickOpen(false);
@@ -474,7 +476,16 @@ export default function MatchDetailPage() {
                 <span className="text-xs text-muted-foreground font-medium">
                   #{match.matchNumber} · {match.round}
                 </span>
-                {isTeamMatch && <Badge variant="outline" className="text-xs">Team Tie</Badge>}
+                {isRubberTeamMatch && (
+                  <Badge variant="outline" className="text-xs border-slate-300 bg-slate-50 text-slate-700">
+                    Team Tie
+                  </Badge>
+                )}
+                {isTeamMatch && !isRubberTeamMatch && (
+                  <Badge variant="outline" className="text-xs border-slate-300 bg-slate-50 text-slate-700">
+                    Team
+                  </Badge>
+                )}
                 <Badge className={`text-xs ${statusColor(match.status)}`}>
                   {statusLabel(match.status)}
                 </Badge>
@@ -500,14 +511,14 @@ export default function MatchDetailPage() {
                       </p>
                     </div>
                     <div className="shrink-0 text-center">
-                      {(isTeamMatch && rubbers.length > 0) || (!isTeamMatch && match.status === 'completed') ? (
+                      {(isRubberTeamMatch && rubbers.length > 0) || (!isRubberTeamMatch && match.status === 'completed') ? (
                         <>
                           <div className="text-3xl font-bold tabular-nums tracking-tight">
-                            {isTeamMatch
+                            {isRubberTeamMatch
                               ? `${rubberWins1}–${rubberWins2}`
                               : `${match.player1Score ?? 0}–${match.player2Score ?? 0}`}
                           </div>
-                          {isTeamMatch && rubbers.length > 0 && (
+                          {isRubberTeamMatch && rubbers.length > 0 && (
                             <div className="flex justify-center gap-1 mt-1.5">
                               {rubbers.map(r => {
                                 const ws = rubberWinnerSide(r);
@@ -542,7 +553,7 @@ export default function MatchDetailPage() {
                   </div>
 
                   {/* Rubber dot legend */}
-                  {isTeamMatch && rubbers.length > 0 && (
+                  {isRubberTeamMatch && rubbers.length > 0 && (
                     <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground mt-2">
                       <span className="flex items-center gap-1">
                         <span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-500" />{side1}
@@ -597,7 +608,7 @@ export default function MatchDetailPage() {
 
               </div>
 
-              {!isTeamMatch && canScore && (match.status === 'live' || match.status === 'scheduled') && (
+              {!isRubberTeamMatch && canScore && (match.status === 'live' || match.status === 'scheduled') && (
                 <Link href={adminMatchScorePath(matchId, tournamentId)} className="mt-4 block">
                   <Button className="w-full sm:w-auto min-h-12 gap-1.5 bg-blue-600 hover:bg-blue-700 touch-manipulation">
                     <Swords className="h-4 w-4" />
@@ -618,7 +629,7 @@ export default function MatchDetailPage() {
                   </Link>
                 )}
                 {/* Enter / Edit result for individual */}
-                {!isTeamMatch && canScore && isEditable && (
+                {!isRubberTeamMatch && canScore && isEditable && (
                   <Button
                     size="sm"
                     variant={scoreFormOpen ? 'default' : match.status === 'completed' ? 'outline' : 'default'}
@@ -635,7 +646,7 @@ export default function MatchDetailPage() {
                   </Button>
                 )}
                 {/* Complete team match */}
-                {isTeamMatch && canScore && match.status !== 'completed' && match.status !== 'cancelled' && (
+                {isRubberTeamMatch && canScore && match.status !== 'completed' && match.status !== 'cancelled' && (
                   <Button
                     size="sm"
                     className="gap-1.5 bg-green-600 hover:bg-green-700"
@@ -659,7 +670,7 @@ export default function MatchDetailPage() {
                   </Button>
                 )}
                 {/* Edit lineup */}
-                {isTeamMatch && canScore && match.rubbersGenerated && (
+                {isRubberTeamMatch && canScore && match.rubbersGenerated && (
                   <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setLineupOpen(true)}>
                     <ClipboardList className="h-3.5 w-3.5" />
                     Lineup
@@ -824,7 +835,7 @@ export default function MatchDetailPage() {
           )}
 
           {/* ── ENTER / EDIT RESULT — individual match ─────────────────────── */}
-          {!isTeamMatch && scoreFormOpen && (
+          {!isRubberTeamMatch && scoreFormOpen && (
             <Card className={match.status === 'completed' ? 'border-blue-200 bg-blue-50/30' : 'border-amber-200 bg-amber-50/30'}>
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between">
@@ -945,7 +956,7 @@ export default function MatchDetailPage() {
         <div className="space-y-4">
 
           {/* INDIVIDUAL SET SCORES */}
-          {!isTeamMatch && match.sets && match.sets.length > 0 && (
+          {!isRubberTeamMatch && match.sets && match.sets.length > 0 && (
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm">Set Scores</CardTitle>
@@ -1010,7 +1021,7 @@ export default function MatchDetailPage() {
           )}
 
           {/* RUBBERS TABLE */}
-          {isTeamMatch && (
+          {isRubberTeamMatch && (
             <Card className="overflow-hidden">
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between flex-wrap gap-2">
@@ -1209,7 +1220,7 @@ export default function MatchDetailPage() {
       </div>
 
       {/* ── LINEUP DIALOG ─────────────────────────────────────────────────── */}
-      {isTeamMatch && canScore && lineupOpen && team1Obj && team2Obj && user && (
+      {isRubberTeamMatch && canScore && lineupOpen && team1Obj && team2Obj && user && (
         <TeamMatchLineupDialog
           open={lineupOpen}
           onOpenChange={setLineupOpen}
