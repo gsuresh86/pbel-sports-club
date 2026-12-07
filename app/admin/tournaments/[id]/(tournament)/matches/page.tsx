@@ -51,7 +51,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Match } from '@/types';
 import type { CategoryType } from '@/types';
@@ -1348,28 +1347,17 @@ export default function MatchesPage() {
       {AlertDialogComponent}
 
       {isChess && tournament ? (
-        <Tabs defaultValue="operations">
-          <TabsList className="w-full grid grid-cols-2 sm:w-fit">
-            <TabsTrigger value="operations">Operations</TabsTrigger>
-            <TabsTrigger value="matches">Matches</TabsTrigger>
-          </TabsList>
-          <TabsContent value="operations" className="mt-4">
-            <ChessOpsPanel
-              tournament={tournament}
-              registrations={participants}
-              matches={matches}
-            />
-          </TabsContent>
-          <TabsContent value="matches" className="mt-4">
-            {matchesListCard}
-          </TabsContent>
-        </Tabs>
+        <ChessOpsPanel
+          tournament={tournament}
+          registrations={participants}
+          matches={matches}
+        />
       ) : (
         matchesListCard
       )}
 
-      {/* Generate Matches Panel */}
-      {isFullAdmin && genDrawerOpen && (
+      {/* Generate Matches Panel (racket sports only) */}
+      {isFullAdmin && !isChess && genDrawerOpen && (
         <>
           {/* Backdrop — z-[51]: covers left-nav sidebar (z-50) so only the panel is lit */}
           <div

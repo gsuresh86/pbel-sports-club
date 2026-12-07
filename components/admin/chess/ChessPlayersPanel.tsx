@@ -43,6 +43,8 @@ import {
 } from '@/lib/chess/operations';
 import { writeChessAudit } from '@/lib/chess/audit';
 import { upsertPublicPlayer } from '@/lib/public-players';
+import { ProfilePhotoUpload } from '@/components/ui/profile-photo-upload';
+import { ChessPlayerAvatar } from '@/components/admin/chess/ChessPlayerAvatar';
 import { Link2, Pencil, Plus, Upload } from 'lucide-react';
 
 const EMPTY_FORM = {
@@ -55,6 +57,7 @@ const EMPTY_FORM = {
   email: '',
   schoolOrClub: '',
   fideId: '',
+  profilePhotoUrl: null as string | null,
 };
 
 interface ChessPlayersPanelProps {
@@ -127,6 +130,7 @@ export function ChessPlayersPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [photoUploading, setPhotoUploading] = useState(false);
   const [linkUserId, setLinkUserId] = useState('');
   const [staffUsers, setStaffUsers] = useState<User[]>([]);
 
@@ -193,6 +197,7 @@ export function ChessPlayersPanel({
       email: reg.email || '',
       schoolOrClub: reg.schoolOrClub || '',
       fideId: reg.fideId || '',
+      profilePhotoUrl: reg.profilePhotoUrl || null,
     });
     setDrawerOpen(true);
   };
@@ -227,6 +232,7 @@ export function ChessPlayersPanel({
             chessRating: form.chessRating ? Number(form.chessRating) : undefined,
             schoolOrClub: form.schoolOrClub || undefined,
             fideId: form.fideId || undefined,
+            profilePhotoUrl: form.profilePhotoUrl || '',
           },
         });
         if (linkUserId !== (registrations.find((r) => r.id === editingId)?.linkedUserId || '')) {
@@ -260,6 +266,7 @@ export function ChessPlayersPanel({
           chessRating: form.chessRating ? Number(form.chessRating) : undefined,
           schoolOrClub: form.schoolOrClub || undefined,
           fideId: form.fideId || undefined,
+          profilePhotoUrl: form.profilePhotoUrl || undefined,
           chessPlayerStatus: isLate ? 'late' : 'active',
           ratingSnapshot: isLate
             ? form.chessRating
@@ -518,6 +525,7 @@ export function ChessPlayersPanel({
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
             <tr>
+              <th className="p-2 text-left w-10" />
               <th className="p-2 text-left">Name</th>
               <th className="p-2 text-left">Section</th>
               <th className="p-2 text-right">Rating</th>
@@ -531,6 +539,9 @@ export function ChessPlayersPanel({
               const section = sections.find((s) => s.id === r.chessSectionId);
               return (
                 <tr key={r.id} className="border-t">
+                  <td className="p-2 pr-0">
+                    <ChessPlayerAvatar name={r.name} photoUrl={r.profilePhotoUrl} />
+                  </td>
                   <td className="p-2 font-medium">{r.name}</td>
                   <td className="p-2">{section?.name ?? r.selectedCategory}</td>
                   <td className="p-2 text-right tabular-nums">{r.chessRating ?? '—'}</td>
@@ -559,7 +570,7 @@ export function ChessPlayersPanel({
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={6} className="p-4 text-center text-muted-foreground">
+                <td colSpan={7} className="p-4 text-center text-muted-foreground">
                   No players yet.
                 </td>
               </tr>
@@ -589,6 +600,15 @@ export function ChessPlayersPanel({
             </DrawerDescription>
           </DrawerHeader>
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <ProfilePhotoUpload
+              label="Profile photo"
+              tournamentId={tournament.id}
+              uploadKey={editingId ? `chess-${editingId}` : 'chess-new'}
+              value={form.profilePhotoUrl}
+              onChange={(url) => setForm((prev) => ({ ...prev, profilePhotoUrl: url }))}
+              onUploadingChange={setPhotoUploading}
+              disabled={busy}
+            />
             <div className="space-y-2">
               <Label>Name *</Label>
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus />
@@ -689,7 +709,7 @@ export function ChessPlayersPanel({
             <Button type="button" variant="outline" disabled={busy} onClick={() => setDrawerOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" disabled={busy} onClick={savePlayer}>
+            <Button type="button" disabled={busy || photoUploading} onClick={savePlayer}>
               {busy ? 'Saving…' : editingId ? 'Save changes' : locked ? 'Add late entry' : 'Save player'}
             </Button>
           </DrawerFooter>

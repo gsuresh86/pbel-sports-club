@@ -22,7 +22,6 @@ import type {
   Tournament,
 } from '@/types';
 import {
-  addChessSection,
   approveAndPublishRound,
   canAccessChessSection,
   chessFormatOf,
@@ -36,21 +35,19 @@ import {
   generateSwissForAllSections,
   generateSwissRoundDraft,
   lockChessStartingList,
-  removeChessSection,
   reopenChessRound,
   saveDraftPairings,
-  seedDefaultChessSections,
 } from '@/lib/chess/operations';
-import { computeChessStandings, formatPoints } from '@/lib/chess/standings';
-import { formatChessResult } from '@/lib/chess/results';
 import { hasPermission } from '@/lib/permissions';
 import {
   tournamentAuditLogRef,
   tournamentChessRoundsRef,
   tournamentChessSectionsRef,
 } from '@/lib/firestore-paths';
+import { useInvalidateTournament, useTournamentTeams } from '@/hooks/use-tournament-queries';
+import { ChessMatchesPanel } from '@/components/admin/chess/ChessMatchesPanel';
+import { RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useTournamentTeams } from '@/hooks/use-tournament-queries';
 
 type AuditRow = {
   id: string;
@@ -70,6 +67,7 @@ interface ChessOpsPanelProps {
 
 export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPanelProps) {
   const { user } = useAuth();
+  const invalidateTournament = useInvalidateTournament();
   const [sections, setSections] = useState<ChessSection[]>([]);
   const [rounds, setRounds] = useState<ChessRound[]>([]);
   const [sectionId, setSectionId] = useState<string>('');
@@ -78,7 +76,6 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
   const [error, setError] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [reopenReason, setReopenReason] = useState('');
-  const [newSectionName, setNewSectionName] = useState('');
   const [draftPairings, setDraftPairings] = useState<ChessPairingDraft[] | null>(null);
   const [teamParentId, setTeamParentId] = useState('');
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
@@ -145,10 +142,6 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
   const section = visibleSections.find((s) => s.id === sectionId);
   const sectionRounds = rounds.filter((r) => r.sectionId === sectionId);
   const latestRound = sectionRounds[sectionRounds.length - 1];
-  const sectionMatches = useMemo(
-    () => matches.filter((m) => m.sectionId === sectionId),
-    [matches, sectionId],
-  );
   const sectionRegs = useMemo(
     () =>
       registrations.filter(
@@ -168,24 +161,6 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
     }
   }, [latestRound?.id, latestRound?.status, latestRound?.enginePairings]);
 
-  const standings = useMemo(
-    () =>
-      computeChessStandings({
-        players: sectionRegs
-          .filter((r) => r.registrationStatus === 'approved')
-          .map((r) => ({
-            id: r.id,
-            name: r.name,
-            rating: r.ratingSnapshot ?? r.chessRating,
-            status: r.chessPlayerStatus,
-          })),
-        matches: sectionMatches,
-        tiebreaks: tournament.chessTiebreaks,
-        provisional: latestRound?.status !== 'closed',
-      }),
-    [sectionRegs, sectionMatches, tournament.chessTiebreaks, latestRound?.status],
-  );
-
   const teamTies = useMemo(
     () =>
       matches.filter(
@@ -202,13 +177,14 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
     setMessage(null);
     try {
       await fn();
+      invalidateTournament(tournament.id);
       setMessage(ok);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Operation failed');
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [invalidateTournament, tournament.id]);
 
   const locked = !!tournament.registrationLockedAt;
   const format = chessFormatOf(tournament);
@@ -275,6 +251,18 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-9 w-9"
+            title="Refresh"
+            aria-label="Refresh matches"
+            disabled={busy}
+            onClick={() => invalidateTournament(tournament.id)}
+          >
+            <RefreshCw className={cn('h-4 w-4', busy && 'animate-spin')} />
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -347,67 +335,6 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
             {locked ? 'Starting list locked' : 'Lock starting list'}
           </Button>
         </div>
-        {(isAdmin || canPair) && (
-          <div className="flex flex-col sm:flex-row gap-2">
-            <Input
-              placeholder="New section name"
-              value={newSectionName}
-              onChange={(e) => setNewSectionName(e.target.value)}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || !newSectionName.trim()}
-              onClick={() =>
-                run(async () => {
-                  if (!user) throw new Error('Sign in required');
-                  const created = await addChessSection({
-                    tournamentId: tournament.id,
-                    name: newSectionName,
-                    actorId: user.id,
-                    actorName: user.name,
-                  });
-                  setNewSectionName('');
-                  setSectionId(created.id);
-                }, 'Section added')
-              }
-            >
-              Add section
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || !section}
-              onClick={() =>
-                run(async () => {
-                  if (!user || !section) throw new Error('Missing section');
-                  await removeChessSection({
-                    tournamentId: tournament.id,
-                    sectionId: section.id,
-                    actorId: user.id,
-                    actorName: user.name,
-                  });
-                  setSectionId('');
-                }, 'Section removed')
-              }
-            >
-              Remove empty section
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await seedDefaultChessSections(tournament.id);
-                }, 'Default sections ensured')
-              }
-            >
-              Ensure defaults
-            </Button>
-          </div>
-        )}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -760,96 +687,16 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
         </div>
       )}
 
-      <div className="space-y-2">
-        <h3 className="font-medium">
-          Standings — {section?.name ?? 'Section'}{' '}
-          <span className="text-xs font-normal text-muted-foreground">
-            ({latestRound?.status === 'closed' ? 'final' : 'provisional'})
-          </span>
-        </h3>
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm min-w-[640px]">
-            <thead className="bg-muted/50">
-              <tr>
-                <th className="p-2 text-left">#</th>
-                <th className="p-2 text-left">Player</th>
-                <th className="p-2 text-right">Pts</th>
-                <th className="p-2 text-right">W</th>
-                <th className="p-2 text-right">D</th>
-                <th className="p-2 text-right">L</th>
-                <th className="p-2 text-right">BH</th>
-                <th className="p-2 text-right">BH-C1</th>
-                <th className="p-2 text-right">SB</th>
-                <th className="p-2 text-left">Rounds</th>
-              </tr>
-            </thead>
-            <tbody>
-              {standings.map((row) => (
-                <tr key={row.playerId} className="border-t">
-                  <td className="p-2">{row.rank}</td>
-                  <td className="p-2 font-medium">{row.name}</td>
-                  <td className="p-2 text-right tabular-nums">{formatPoints(row.points)}</td>
-                  <td className="p-2 text-right">{row.wins}</td>
-                  <td className="p-2 text-right">{row.draws}</td>
-                  <td className="p-2 text-right">{row.losses}</td>
-                  <td className="p-2 text-right tabular-nums">{formatPoints(row.buchholz)}</td>
-                  <td className="p-2 text-right tabular-nums">{formatPoints(row.buchholzCut1)}</td>
-                  <td className="p-2 text-right tabular-nums">{formatPoints(row.sonnebornBerger)}</td>
-                  <td className="p-2 text-xs text-muted-foreground">{row.roundResults.join(' ')}</td>
-                </tr>
-              ))}
-              {standings.length === 0 && (
-                <tr>
-                  <td colSpan={10} className="p-4 text-center text-muted-foreground">
-                    No standings yet for this section.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="font-medium">Published games</h3>
-        <ul className="space-y-2">
-          {sectionMatches
-            .slice()
-            .sort(
-              (a, b) =>
-                (a.roundNumber ?? 0) - (b.roundNumber ?? 0) ||
-                (a.boardNumber ?? 0) - (b.boardNumber ?? 0),
-            )
-            .map((m) => (
-              <li
-                key={m.id}
-                className={cn(
-                  'flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border p-3',
-                )}
-              >
-                <div>
-                  <p className="text-xs text-muted-foreground">
-                    R{m.roundNumber} · Bd {m.boardNumber}
-                  </p>
-                  <p className="font-medium">
-                    {m.player1Name} — {m.player2Name}
-                  </p>
-                </div>
-                <div className="text-sm font-semibold tabular-nums">
-                  {formatChessResult(m.chessResult) || m.status}
-                </div>
-              </li>
-            ))}
-          {sectionMatches.length === 0 && (
-            <li className="text-sm text-muted-foreground">No published games yet.</li>
-          )}
-        </ul>
-      </div>
+      <ChessMatchesPanel
+        tournament={tournament}
+        matches={matches}
+        registrations={registrations}
+        sectionId={sectionId}
+        onSectionIdChange={setSectionId}
+        hideSectionPicker
+      />
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={() => window.print()}>
-          Print standings / pairings (PDF via browser print)
-        </Button>
         <Button
           type="button"
           variant="outline"

@@ -110,6 +110,10 @@ export async function listPublicPlayers(
       profilePhotoUrl: data.profilePhotoUrl as string | undefined,
       partnerProfilePhotoUrl: data.partnerProfilePhotoUrl as string | undefined,
       selectedCategory,
+      chessSectionId: data.chessSectionId as string | undefined,
+      chessRating: data.chessRating as number | undefined,
+      schoolOrClub: data.schoolOrClub as string | undefined,
+      chessPlayerStatus: data.chessPlayerStatus as PublicPlayer['chessPlayerStatus'],
       updatedAt: data.updatedAt?.toDate?.() ?? undefined,
     } satisfies PublicPlayer;
   });

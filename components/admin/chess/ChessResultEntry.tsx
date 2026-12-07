@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import type { ChessResult, Match } from '@/types';
 import { CHESS_RESULT_OPTIONS, formatChessResult } from '@/lib/chess/results';
 import { cn } from '@/lib/utils';
+import { ChessColorIcon } from '@/components/admin/chess/ChessColorIcon';
 
 interface ChessResultEntryProps {
   match: Match;
@@ -44,16 +45,22 @@ export function ChessResultEntry({
       <div className="rounded-xl border bg-card p-4 text-center">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">Board {match.boardNumber ?? '—'}</p>
         <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <div>
-            <p className="text-xs text-muted-foreground">White</p>
-            <p className="text-lg font-semibold">{whiteName}</p>
+          <div className="flex items-start gap-2 min-w-0">
+            <ChessColorIcon color="white" className="mt-1" />
+            <div className="min-w-0 text-left">
+              <p className="text-xs text-muted-foreground">White</p>
+              <p className="text-lg font-semibold truncate">{whiteName}</p>
+            </div>
           </div>
           <div className="text-2xl font-bold tabular-nums">
             {formatChessResult(match.chessResult) || 'vs'}
           </div>
-          <div>
-            <p className="text-xs text-muted-foreground">Black</p>
-            <p className="text-lg font-semibold">{blackName ?? 'Bye'}</p>
+          <div className="flex items-start justify-end gap-2 min-w-0">
+            <div className="min-w-0 text-right">
+              <p className="text-xs text-muted-foreground">Black</p>
+              <p className="text-lg font-semibold truncate">{blackName ?? 'Bye'}</p>
+            </div>
+            <ChessColorIcon color="black" className="mt-1" />
           </div>
         </div>
       </div>

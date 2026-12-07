@@ -1,6 +1,12 @@
 'use client';
 
-import { useTournament, useTournamentMatches } from '@/hooks/use-tournament-queries';
+import { useState } from 'react';
+import {
+  useInvalidateTournament,
+  useTournament,
+  useTournamentMatches,
+  useTournamentRegistrations,
+} from '@/hooks/use-tournament-queries';
 import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
@@ -12,20 +18,50 @@ import {
   adminTableRowClass,
 } from '@/components/admin/admin-list-table';
 import { cn } from '@/lib/utils';
-import { Trophy } from 'lucide-react';
+import { RefreshCw, Trophy } from 'lucide-react';
 import { Match } from '@/types';
 import { useTournamentPageGate } from '@/hooks/use-tournament-page-gate';
+import { isChessSport } from '@/lib/chess';
+import { ChessResultsPanel } from '@/components/admin/chess/ChessResultsPanel';
+import { Button } from '@/components/ui/button';
 
 export default function ResultsPage() {
-  const { user, tournamentId, queriesEnabled } = useTournamentPageGate('results');
+  const { tournamentId, queriesEnabled } = useTournamentPageGate('results');
+  const invalidateTournament = useInvalidateTournament();
+  const [refreshing, setRefreshing] = useState(false);
 
   const { data: tournamentData } = useTournament(tournamentId, { enabled: queriesEnabled });
   const { data: matchesData = [] } = useTournamentMatches(tournamentId, { enabled: queriesEnabled });
+  const { data: registrationsData = [] } = useTournamentRegistrations(tournamentId, {
+    enabled: queriesEnabled,
+  });
 
   const tournament = tournamentData ?? null;
   const matches = matchesData;
 
   if (!tournament) return null;
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      invalidateTournament(tournamentId);
+      await new Promise((r) => setTimeout(r, 400));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  if (isChessSport(tournament.sport)) {
+    return (
+      <ChessResultsPanel
+        tournament={tournament}
+        registrations={registrationsData}
+        matches={matches}
+        onRefresh={refresh}
+        refreshing={refreshing}
+      />
+    );
+  }
 
   const completed = matches.filter((m) => m.status === 'completed');
   type RowStat = { name: string; played: number; won: number; lost: number; pts: number; gw: number; gl: number; gd: number; pw: number; pl: number; pd: number };
@@ -71,9 +107,23 @@ export default function ResultsPage() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div>
-        <h3 className="text-base font-semibold sm:text-lg">Results</h3>
-        <p className="text-xs text-muted-foreground sm:text-sm">Group standings: rank by points, then set difference, then point difference</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-base font-semibold sm:text-lg">Results</h3>
+          <p className="text-xs text-muted-foreground sm:text-sm">Group standings: rank by points, then set difference, then point difference</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="h-9 w-9 shrink-0"
+          title="Refresh"
+          aria-label="Refresh results"
+          onClick={refresh}
+          disabled={refreshing}
+        >
+          <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />
+        </Button>
       </div>
 
       {groups.length === 0 ? (

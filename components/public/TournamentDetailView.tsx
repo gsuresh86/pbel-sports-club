@@ -216,15 +216,18 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
   const categoryPodiums = buildCategoryPodiums(tournament?.categories, displayMatches);
   const decidedPodiums = categoryPodiums.filter(podium => podium.winner).length;
 
-  const tabs = [
-    { id: 'matches',  label: `Fixtures (${fixtureMatches.length})`, icon: Activity },
-    { id: 'results',  label: `Results (${resultMatches.length})`, icon: Target },
-    { id: 'pools',   label: `Points (${pools.length})`, icon: Users2 },
-    { id: 'knockout', label: 'Knockout', icon: GitBranch },
-    { id: 'winners', label: decidedPodiums > 0 ? `Winners (${decidedPodiums})` : 'Winners', icon: Medal },
-    { id: 'overview', label: 'Overview', icon: Trophy },
-    { id: 'teams',   label: `Teams (${teams.length})`, icon: Shield },
-  ] as const;
+  const isChess = !!tournament && isChessSport(tournament.sport);
+  const tabs = isChess
+    ? ([{ id: 'overview', label: 'Standings & Pairings', icon: Trophy }] as const)
+    : ([
+        { id: 'matches', label: `Fixtures (${fixtureMatches.length})`, icon: Activity },
+        { id: 'results', label: `Results (${resultMatches.length})`, icon: Target },
+        { id: 'pools', label: `Points (${pools.length})`, icon: Users2 },
+        { id: 'knockout', label: 'Knockout', icon: GitBranch },
+        { id: 'winners', label: decidedPodiums > 0 ? `Winners (${decidedPodiums})` : 'Winners', icon: Medal },
+        { id: 'overview', label: 'Overview', icon: Trophy },
+        { id: 'teams', label: `Teams (${teams.length})`, icon: Shield },
+      ] as const);
 
   const matchDistinctRounds = Array.from(new Set(displayMatches.map(m => m.round))).sort();
 
@@ -422,7 +425,7 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
                     key={tab.id}
                     href={tournamentTabPath(tournamentId, tab.id)}
                     className={`flex items-center gap-1.5 px-4 py-4 text-sm font-semibold whitespace-nowrap border-b-2 transition-all ${
-                      activeTab === tab.id
+                      (isChess ? tab.id === 'overview' : activeTab === tab.id)
                         ? 'border-yellow-400 text-amber-600 dark:text-yellow-400'
                         : 'border-transparent text-muted-foreground hover:text-foreground'
                     }`}
@@ -442,20 +445,18 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
         {/* ── CONTENT ────────────────────────────────────────────── */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
 
-          {tournament && isChessSport(tournament.sport) && (
-            ['overview', 'matches', 'results', 'pools'].includes(activeTab) && (
-              <div className="mb-8">
-                <ChessTournamentPanel
-                  tournament={tournament}
-                  matches={matches}
-                  publicPlayers={participants}
-                />
-              </div>
-            )
+          {tournament && isChess && (
+            <div className="mb-8">
+              <ChessTournamentPanel
+                tournament={tournament}
+                matches={matches}
+                publicPlayers={participants}
+              />
+            </div>
           )}
 
           {/* OVERVIEW ─────────────────────────────────────────── */}
-          {activeTab === 'overview' && !isChessSport(tournament?.sport) && (
+          {activeTab === 'overview' && !isChess && (
             <div className="space-y-8">
               {/* Categories — clickable cards linking to category pages */}
               <div className="bg-card rounded-2xl p-6 border border-border">
@@ -576,7 +577,7 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
           )}
 
           {/* FIXTURES ─────────────────────────────────────────── */}
-          {activeTab === 'matches' && !isChessSport(tournament?.sport) && (
+          {activeTab === 'matches' && !isChess && (
             <div className="space-y-6">
               {fixtureMatches.length > 0 && (
                 <MatchFiltersBar
@@ -628,7 +629,7 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
           )}
 
           {/* RESULTS ────────────────────────────────────────────── */}
-          {activeTab === 'results' && !isChessSport(tournament?.sport) && (
+          {activeTab === 'results' && !isChess && (
             <div className="space-y-6">
               {resultMatches.length > 0 && (
                 <MatchFiltersBar
@@ -767,7 +768,7 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
           )}
 
           {/* POOLS ────────────────────────────────────────────── */}
-          {activeTab === 'pools' && tournament && !isChessSport(tournament.sport) && (
+          {activeTab === 'pools' && tournament && !isChess && (
             <TournamentStandingsView
               tournament={tournament}
               pools={pools}

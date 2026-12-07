@@ -1,5 +1,5 @@
 import type { ChessResult, ChessTiebreak, Match } from '@/types';
-import { isByeResult, pointsForPlayer, roundResultToken } from '@/lib/chess/results';
+import { isByeResult, pointsForPlayer, swissRoundCell } from '@/lib/chess/results';
 
 export const DEFAULT_CHESS_TIEBREAKS: ChessTiebreak[] = [
   'points',
@@ -30,7 +30,11 @@ export interface ChessStandingComputed {
   buchholz: number;
   buchholzCut1: number;
   sonnebornBerger: number;
+  /** Swiss-style cells per round (+W3, -B5, =W2, +, or empty). */
   roundResults: string[];
+  rating?: number;
+  /** Starting pairing number (1-based, by rating then name). */
+  pairingNumber?: number;
 }
 
 interface PlayerAccum {
@@ -95,24 +99,43 @@ export function computeChessStandings(opts: {
   } = opts;
 
   const map = new Map<string, PlayerAccum>();
+  const ratingById = new Map<string, number | undefined>();
   for (const p of players) {
     if (p.status === 'withdrawn' && !matches.some((m) => involvesPlayer(m, p.id))) {
       continue;
     }
     map.set(p.id, emptyAccum(p));
+    ratingById.set(p.id, p.rating);
   }
+
+  // Starting pairing numbers: rating desc, then name (stable seed order).
+  const pairingNumberById = new Map<string, number>();
+  [...players]
+    .filter((p) => map.has(p.id))
+    .sort(
+      (a, b) =>
+        (b.rating ?? 0) - (a.rating ?? 0) ||
+        (a.seed ?? 0) - (b.seed ?? 0) ||
+        a.name.localeCompare(b.name),
+    )
+    .forEach((p, i) => pairingNumberById.set(p.id, i + 1));
 
   const sortedMatches = [...matches]
     .filter((m) => m.chessResult && m.chessResult !== 'unplayed')
     .filter((m) => maxRound == null || (m.roundNumber ?? 0) <= maxRound)
     .sort((a, b) => (a.roundNumber ?? 0) - (b.roundNumber ?? 0) || (a.boardNumber ?? 0) - (b.boardNumber ?? 0));
 
-  const maxR = maxRound ?? sortedMatches.reduce((n, m) => Math.max(n, m.roundNumber ?? 0), 0);
+  const maxR =
+    maxRound ??
+    Math.max(
+      sortedMatches.reduce((n, m) => Math.max(n, m.roundNumber ?? 0), 0),
+      matches.reduce((n, m) => Math.max(n, m.roundNumber ?? 0), 0),
+    );
 
   for (const acc of map.values()) {
     acc.opponents = Array(maxR).fill(null);
     acc.scoresVs = Array(maxR).fill(0);
-    acc.roundResults = Array(maxR).fill('*');
+    acc.roundResults = Array(maxR).fill('');
   }
 
   for (const match of sortedMatches) {
@@ -138,13 +161,13 @@ export function computeChessStandings(opts: {
       else acc.losses++;
       acc.opponents[roundIdx] = opponentId;
       acc.scoresVs[roundIdx] = pts;
-      acc.roundResults[roundIdx] = roundResultToken(
+      acc.roundResults[roundIdx] = swissRoundCell({
         playerId,
-        whiteId,
-        blackId ?? undefined,
+        whitePlayerId: whiteId,
+        blackPlayerId: blackId ?? undefined,
         result,
-        match.boardNumber,
-      );
+        opponentPairingNumber: opponentId ? pairingNumberById.get(opponentId) ?? null : null,
+      });
     };
 
     if (isByeResult(result)) {
@@ -198,6 +221,8 @@ export function computeChessStandings(opts: {
       buchholzCut1,
       sonnebornBerger: sb,
       roundResults: acc.roundResults,
+      rating: ratingById.get(acc.id),
+      pairingNumber: pairingNumberById.get(acc.id),
     });
   }
 

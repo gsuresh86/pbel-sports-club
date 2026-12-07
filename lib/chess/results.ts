@@ -68,6 +68,23 @@ export function pointsForPlayer(
   return 0;
 }
 
+/** Which side won the game for UI highlighting. Draws / unplayed return null. */
+export function chessWinningSide(
+  result: ChessResult | null | undefined,
+): 'white' | 'black' | null {
+  switch (result) {
+    case 'white-win':
+    case 'forfeit-black':
+    case 'bye':
+      return 'white';
+    case 'black-win':
+    case 'forfeit-white':
+      return 'black';
+    default:
+      return null;
+  }
+}
+
 /** Display label for result codes. */
 export function formatChessResult(result: ChessResult | null | undefined): string {
   switch (result) {
@@ -106,6 +123,27 @@ export function roundResultToken(
     pts === 1 ? '1' : pts === 0.5 ? '½' : '0';
   const board = boardNumber != null ? `${boardNumber}` : '';
   return `${score}${color}${board}`;
+}
+
+/**
+ * SwissSystem-style standings cell: +W3 / -B5 / =W2 / + (bye) / empty (unplayed).
+ * Opponent number is the starting pairing number (rating seed), not board number.
+ */
+export function swissRoundCell(opts: {
+  playerId: string;
+  whitePlayerId: string | undefined | null;
+  blackPlayerId: string | undefined | null;
+  result: ChessResult | null | undefined;
+  opponentPairingNumber?: number | null;
+}): string {
+  const { playerId, whitePlayerId, blackPlayerId, result, opponentPairingNumber } = opts;
+  if (!result || result === 'unplayed') return '';
+  if (result === 'bye') return '+';
+  const pts = pointsForPlayer(playerId, whitePlayerId, blackPlayerId, result);
+  const symbol = pts === 1 ? '+' : pts === 0.5 ? '=' : '-';
+  const color = playerId === whitePlayerId ? 'W' : 'B';
+  const opp = opponentPairingNumber != null ? String(opponentPairingNumber) : '';
+  return `${symbol}${color}${opp}`;
 }
 
 /**

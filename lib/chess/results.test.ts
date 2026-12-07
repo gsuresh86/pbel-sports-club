@@ -5,6 +5,7 @@ import {
   pointsForPlayer,
   resolveChessWinnerName,
   resultToPoints,
+  swissRoundCell,
 } from './results.ts';
 
 test('resultToPoints maps standard outcomes', () => {
@@ -31,6 +32,38 @@ test('bye awards one point to the named white side', () => {
 test('formatChessResult uses standard notation', () => {
   assert.equal(formatChessResult('draw'), '½-½');
   assert.equal(formatChessResult('white-win'), '1-0');
+});
+
+test('swissRoundCell uses SwissSystem symbols', () => {
+  assert.equal(
+    swissRoundCell({
+      playerId: 'a',
+      whitePlayerId: 'a',
+      blackPlayerId: 'b',
+      result: 'white-win',
+      opponentPairingNumber: 3,
+    }),
+    '+W3',
+  );
+  assert.equal(
+    swissRoundCell({
+      playerId: 'b',
+      whitePlayerId: 'a',
+      blackPlayerId: 'b',
+      result: 'draw',
+      opponentPairingNumber: 4,
+    }),
+    '=B4',
+  );
+  assert.equal(
+    swissRoundCell({
+      playerId: 'a',
+      whitePlayerId: 'a',
+      blackPlayerId: null,
+      result: 'bye',
+    }),
+    '+',
+  );
 });
 
 test('resolveChessWinnerName blocks draw without tiebreak', () => {

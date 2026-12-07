@@ -827,14 +827,36 @@ export async function updateChessPlayer(opts: {
     'chessSectionId',
     'selectedCategory',
     'chessPlayerStatus',
+    'profilePhotoUrl',
   ];
   for (const k of keys) {
     if (opts.patch[k] !== undefined) allowed[k] = opts.patch[k];
   }
   if (Object.keys(allowed).length === 0) throw new Error('Nothing to update');
-  await updateDoc(regRef, { ...allowed, updatedAt: new Date() });
+  const { deleteField } = await import('firebase/firestore');
+  const firestoreUpdate: Record<string, unknown> = { updatedAt: new Date() };
+  for (const [k, v] of Object.entries(allowed)) {
+    firestoreUpdate[k] = v === null || v === '' ? deleteField() : v;
+  }
+  await updateDoc(regRef, firestoreUpdate);
   const merged = { ...before, ...allowed, id: opts.registrationId } as Registration;
+  const clearingPhoto =
+    Object.prototype.hasOwnProperty.call(allowed, 'profilePhotoUrl') &&
+    (allowed.profilePhotoUrl === null || allowed.profilePhotoUrl === '');
+  if (clearingPhoto) {
+    merged.profilePhotoUrl = undefined;
+  }
   await upsertPublicPlayer(db, opts.tournamentId, opts.registrationId, merged);
+  if (clearingPhoto) {
+    try {
+      await updateDoc(doc(db, 'tournaments', opts.tournamentId, 'publicPlayers', opts.registrationId), {
+        profilePhotoUrl: deleteField(),
+        updatedAt: new Date(),
+      });
+    } catch {
+      // Public projection may not exist yet; registration clear already applied.
+    }
+  }
   await writeChessAudit({
     tournamentId: opts.tournamentId,
     actorId: opts.actorId,
