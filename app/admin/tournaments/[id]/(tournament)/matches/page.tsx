@@ -43,8 +43,15 @@ import {
   adminTableRowClass,
 } from '@/components/admin/admin-list-table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Match } from '@/types';
 import type { CategoryType } from '@/types';
@@ -89,9 +96,25 @@ import {
 import { cn, formatMatchSideLabel, getMatchLiveDisplayNames } from '@/lib/utils';
 import {
   Activity, ArrowDown, ArrowUp, ArrowUpDown,
-  CheckCircle, ChevronDown, Edit, FilterX, Monitor, Play, Search, Swords, Trash2, X, ClipboardList, ExternalLink,
+  CheckCircle, ChevronDown, Download, Edit, FileDown, FilterX, Monitor, Play, Printer, Search, Swords, Trash2, X, ClipboardList, ExternalLink,
 } from 'lucide-react';
 import Link from 'next/link';
+
+function downloadBlob(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function csvEscape(value: string | number | null | undefined): string {
+  const s = value == null ? '' : String(value);
+  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
 
 const MATCH_FORMAT_ORDER: MatchFormat[] = [
   'single-set-11',
@@ -736,18 +759,102 @@ export default function MatchesPage() {
     return <span className="text-muted-foreground">-</span>;
   };
 
-  return (
-    <div className="space-y-4 sm:space-y-6">
-      {AlertDialogComponent}
+  const isChess = !!tournament && isChessSport(tournament.sport);
 
-      {tournament && isChessSport(tournament.sport) && (
-        <ChessOpsPanel
-          tournament={tournament}
-          registrations={participants}
-          matches={matches}
-        />
-      )}
+  const exportMatchRows = sortedMatches.map((m) => {
+    const side1 = formatAdminMatchSideLabel(m, 1, topLevelMatches, regById);
+    const side2 = formatAdminMatchSideLabel(m, 2, topLevelMatches, regById);
+    const score = isChessSport(tournament?.sport) && m.chessResult
+      ? formatChessResult(m.chessResult)
+      : m.status === 'completed' || m.status === 'live'
+        ? `${m.player1Score ?? '-'}–${m.player2Score ?? '-'}`
+        : '';
+    const when = m.scheduledTime
+      ? new Date(m.scheduledTime).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+      : '';
+    return {
+      matchNumber: m.matchNumber ?? '',
+      round: m.round ?? '',
+      board: m.boardNumber ?? '',
+      side1,
+      side2,
+      score,
+      status: getMatchStatusLabel(m.status),
+      court: m.court ?? '',
+      when,
+      category: m.category ?? '',
+    };
+  });
 
+  const exportMatchesCsv = () => {
+    if (exportMatchRows.length === 0) {
+      alert({ title: 'Nothing to export', description: 'No matches match the current filters.', variant: 'error' });
+      return;
+    }
+    const headers = isChess
+      ? ['Round', 'Board', 'White', 'Black', 'Result', 'Status', 'Court', 'Scheduled', 'Category']
+      : ['Match #', 'Round', 'Player 1', 'Player 2', 'Score', 'Status', 'Court', 'Scheduled', 'Category'];
+    const lines = [
+      headers.join(','),
+      ...exportMatchRows.map((r) =>
+        (isChess
+          ? [r.round, r.board, r.side1, r.side2, r.score, r.status, r.court, r.when, r.category]
+          : [r.matchNumber, r.round, r.side1, r.side2, r.score, r.status, r.court, r.when, r.category]
+        )
+          .map(csvEscape)
+          .join(','),
+      ),
+    ];
+    const slug = (tournament?.name || tournamentId).replace(/[^\w.-]+/g, '-').toLowerCase();
+    downloadBlob(`matches-${slug}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
+  };
+
+  const exportMatchesPdf = () => {
+    if (exportMatchRows.length === 0) {
+      alert({ title: 'Nothing to export', description: 'No matches match the current filters.', variant: 'error' });
+      return;
+    }
+    const title = tournament?.name || 'Matches';
+    const colHeads = isChess
+      ? ['Round', 'Bd', 'White', 'Black', 'Result', 'Status', 'Court', 'Time']
+      : ['#', 'Round', 'Player 1', 'Player 2', 'Score', 'Status', 'Court', 'Time'];
+    const rowsHtml = exportMatchRows
+      .map((r) => {
+        const cells = isChess
+          ? [r.round, r.board, r.side1, r.side2, r.score, r.status, r.court, r.when]
+          : [r.matchNumber, r.round, r.side1, r.side2, r.score, r.status, r.court, r.when];
+        return `<tr>${cells.map((c) => `<td>${String(c).replace(/</g, '&lt;')}</td>`).join('')}</tr>`;
+      })
+      .join('');
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${title} — Matches</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#111}
+  h1{font-size:18px;margin:0 0 4px} p{margin:0 0 16px;color:#555;font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}
+  th{background:#f5f5f5;font-weight:600}
+  @media print{body{padding:0} @page{margin:12mm}}
+</style></head><body>
+<h1>${title}</h1>
+<p>${exportMatchRows.length} match${exportMatchRows.length === 1 ? '' : 'es'} · printed ${new Date().toLocaleString('en-IN')}</p>
+<table><thead><tr>${colHeads.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
+<tbody>${rowsHtml}</tbody></table>
+<script>window.onload=function(){window.print()}</script>
+</body></html>`;
+    const win = window.open('', '_blank');
+    if (!win) {
+      alert({
+        title: 'Popup blocked',
+        description: 'Allow popups to open the print / PDF view.',
+        variant: 'error',
+      });
+      return;
+    }
+    win.document.write(html);
+    win.document.close();
+  };
+
+  const matchesListCard = (
       <AdminListCard
         title="Matches"
         subtitle={`Showing ${filteredMatches.length} of ${totalMatches}`}
@@ -840,6 +947,32 @@ export default function MatchesPage() {
                 <FilterX className="h-3.5 w-3.5" />
               </button>
             )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="h-9 w-9 shrink-0 rounded-xl"
+                  title="Export matches"
+                  aria-label="Export matches"
+                  disabled={sortedMatches.length === 0}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onClick={exportMatchesCsv}>
+                  <FileDown className="h-4 w-4 mr-2" />
+                  Export CSV
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={exportMatchesPdf}>
+                  <Printer className="h-4 w-4 mr-2" />
+                  Print / PDF
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             {isFullAdmin && (
               <>
@@ -1208,6 +1341,32 @@ export default function MatchesPage() {
             </div>
           )}
       </AdminListCard>
+  );
+
+  return (
+    <div className="space-y-4 sm:space-y-6">
+      {AlertDialogComponent}
+
+      {isChess && tournament ? (
+        <Tabs defaultValue="operations">
+          <TabsList className="w-full grid grid-cols-2 sm:w-fit">
+            <TabsTrigger value="operations">Operations</TabsTrigger>
+            <TabsTrigger value="matches">Matches</TabsTrigger>
+          </TabsList>
+          <TabsContent value="operations" className="mt-4">
+            <ChessOpsPanel
+              tournament={tournament}
+              registrations={participants}
+              matches={matches}
+            />
+          </TabsContent>
+          <TabsContent value="matches" className="mt-4">
+            {matchesListCard}
+          </TabsContent>
+        </Tabs>
+      ) : (
+        matchesListCard
+      )}
 
       {/* Generate Matches Panel */}
       {isFullAdmin && genDrawerOpen && (
