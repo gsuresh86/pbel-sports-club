@@ -19,8 +19,66 @@ import { cn } from '@/lib/utils';
 import { useInvalidateTournament } from '@/hooks/use-tournament-queries';
 import { ChessColorIcon } from '@/components/admin/chess/ChessColorIcon';
 import { ChessPlayerAvatar } from '@/components/admin/chess/ChessPlayerAvatar';
+import { FileDown } from 'lucide-react';
 
 type BoardFilter = 'all' | 'pending' | 'completed';
+
+function escapeHtml(value: string): string {
+  return value.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** Printable pairing sheet for one round (browser print → PDF). */
+export function buildChessPairingsPdfHtml(opts: {
+  title: string;
+  sectionName: string;
+  roundNumber: number;
+  matches: Match[];
+  ratingByPlayerId?: Map<string, number | undefined>;
+}): string {
+  const { title, sectionName, roundNumber, matches, ratingByPlayerId } = opts;
+  const rows = matches
+    .slice()
+    .sort((a, b) => (a.boardNumber ?? 0) - (b.boardNumber ?? 0))
+    .map((m) => {
+      const { whiteId, whiteName, blackId, blackName } = whiteBlackSides(m);
+      const isBye = m.player2Id === 'bye' || m.chessResult === 'bye';
+      const whiteRating = ratingByPlayerId?.get(whiteId);
+      const blackRating = blackId ? ratingByPlayerId?.get(blackId) : undefined;
+      const result = formatChessResult(m.chessResult) || '';
+      return {
+        board: String(m.boardNumber ?? '—'),
+        white: whiteName,
+        whiteRating: whiteRating != null ? String(whiteRating) : '—',
+        black: isBye ? 'BYE' : (blackName ?? '—'),
+        blackRating: isBye ? '—' : blackRating != null ? String(blackRating) : '—',
+        result: isBye && !result ? 'Bye' : result,
+      };
+    });
+
+  const body = rows
+    .map(
+      (r) =>
+        `<tr><td>${escapeHtml(r.board)}</td><td>${escapeHtml(r.white)}</td><td>${escapeHtml(r.whiteRating)}</td><td>${escapeHtml(r.black)}</td><td>${escapeHtml(r.blackRating)}</td><td>${escapeHtml(r.result)}</td></tr>`,
+    )
+    .join('');
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${escapeHtml(title)} — Round ${roundNumber} pairings</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#111}
+  h1{font-size:18px;margin:0 0 4px} p{margin:0 0 16px;color:#555;font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}
+  th{background:#f5f5f5;font-weight:600}
+  td:nth-child(1),td:nth-child(3),td:nth-child(5),td:nth-child(6){text-align:center}
+  @media print{body{padding:0} @page{margin:12mm}}
+</style></head><body>
+<h1>${escapeHtml(title)}</h1>
+<p>${escapeHtml(sectionName)} · Round ${roundNumber} · ${rows.length} board${rows.length === 1 ? '' : 's'} · printed ${new Date().toLocaleString('en-IN')}</p>
+<table><thead><tr><th>Bd</th><th>White</th><th>Rtng</th><th>Black</th><th>Rtng</th><th>Result</th></tr></thead>
+<tbody>${body || '<tr><td colspan="6">No pairings for this round.</td></tr>'}</tbody></table>
+<script>window.onload=function(){window.print()}</script>
+</body></html>`;
+}
 
 interface ChessMatchesPanelProps {
   tournament: Tournament;
@@ -338,6 +396,14 @@ export function ChessMatchesPanel({
     return map;
   }, [registrations]);
 
+  const ratingByPlayerId = useMemo(() => {
+    const map = new Map<string, number | undefined>();
+    for (const r of registrations) {
+      map.set(r.id, r.ratingSnapshot ?? r.chessRating);
+    }
+    return map;
+  }, [registrations]);
+
   const canScore =
     !!user &&
     (hasPermission(user, 'tournament.matches.write', tournament.id) ||
@@ -352,6 +418,8 @@ export function ChessMatchesPanel({
       ),
     [sections, user?.assignedChessSections, tournament.id],
   );
+
+  const section = visibleSections.find((s) => s.id === sectionId);
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -417,10 +485,17 @@ export function ChessMatchesPanel({
     }
   }, [sectionMatches, roundNumbers, roundTouched, selectedRound, knownMaxRound]);
 
+  const selectedRoundBoards = useMemo(
+    () =>
+      sectionMatches
+        .filter((m) => m.roundNumber === selectedRound)
+        .sort((a, b) => (a.boardNumber ?? 0) - (b.boardNumber ?? 0)),
+    [sectionMatches, selectedRound],
+  );
+
   const roundMatches = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return sectionMatches
-      .filter((m) => m.roundNumber === selectedRound)
+    return selectedRoundBoards
       .filter((m) => {
         if (filter === 'pending') return isPendingBoard(m);
         if (filter === 'completed') return isCompletedBoard(m) || m.chessResult === 'bye';
@@ -435,9 +510,8 @@ export function ChessMatchesPanel({
           (blackName?.toLowerCase().includes(q) ?? false) ||
           board.includes(q)
         );
-      })
-      .sort((a, b) => (a.boardNumber ?? 0) - (b.boardNumber ?? 0));
-  }, [sectionMatches, selectedRound, filter, search]);
+      });
+  }, [selectedRoundBoards, filter, search]);
 
   const nextPending = roundMatches.find((m) => isPendingBoard(m));
 
@@ -451,6 +525,27 @@ export function ChessMatchesPanel({
       actorName: user.name,
     });
     invalidateTournament(tournament.id);
+  };
+
+  const exportPairingsPdf = () => {
+    if (selectedRound <= 0 || selectedRoundBoards.length === 0) {
+      window.alert('No pairings to export for this round.');
+      return;
+    }
+    const html = buildChessPairingsPdfHtml({
+      title: tournament.name,
+      sectionName: section?.name ?? 'Section',
+      roundNumber: selectedRound,
+      matches: selectedRoundBoards,
+      ratingByPlayerId,
+    });
+    const win = window.open('', '_blank');
+    if (!win) {
+      window.alert('Allow popups to open the print / PDF view.');
+      return;
+    }
+    win.document.write(html);
+    win.document.close();
   };
 
   return (
@@ -475,10 +570,21 @@ export function ChessMatchesPanel({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">
           {selectedRound > 0 ? `Round ${selectedRound} boards` : 'Boards'}
         </h3>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-9"
+          disabled={selectedRound <= 0 || selectedRoundBoards.length === 0}
+          onClick={exportPairingsPdf}
+        >
+          <FileDown className="h-4 w-4 mr-1.5" />
+          Export PDF
+        </Button>
       </div>
 
       {roundNumbers.length > 0 ? (
