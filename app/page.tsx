@@ -8,6 +8,7 @@ import { Reveal } from '@/components/public/Reveal';
 import { AnimatedCounter } from '@/components/public/AnimatedCounter';
 import { JsonLd } from '@/components/public/JsonLd';
 import { HeroSportsBackground } from '@/components/public/HeroSportsBackground';
+import { ChessPairingPreview } from '@/components/public/ChessPairingPreview';
 import {
   ChevronRight,
   Trophy,
@@ -23,6 +24,10 @@ import {
   BarChart3,
   QrCode,
   Shuffle,
+  Crown,
+  FileDown,
+  Search,
+  Scale,
 } from 'lucide-react';
 
 export const metadata: Metadata = {
@@ -30,12 +35,12 @@ export const metadata: Metadata = {
     absolute: 'TourneyCraft — Run Sports Tournaments End to End',
   },
   description:
-    'Run any sports tournament end-to-end — from the first registration to the final podium — for clubs, communities, and organisations of any size.',
+    'Run any sports or chess tournament end-to-end — from the first registration to the final podium — for clubs, communities, and organisations of any size. Badminton, table tennis, volleyball, throw ball and chess (Swiss, round robin & team).',
   alternates: { canonical: 'https://www.tourneycraft.app/' },
   openGraph: {
     title: 'TourneyCraft — Run Sports Tournaments End to End',
     description:
-      'Online registration, smart draws, live scoring, and results — all in one place.',
+      'Online registration, smart draws, live scoring, Swiss chess pairings, and results — all in one place.',
     url: 'https://www.tourneycraft.app/',
     images: [
       {
@@ -50,7 +55,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'TourneyCraft — Run Sports Tournaments End to End',
     description:
-      'Online registration, smart draws, live scoring, and results — all in one place.',
+      'Online registration, smart draws, live scoring, Swiss chess pairings, and results — all in one place.',
     images: ['/twitter-image'],
   },
 };
@@ -156,7 +161,13 @@ const FEATURES = [
   },
 ];
 
-const SPORTS = [
+const SPORTS: { name: string; bar: string; desc: string; isNew?: boolean }[] = [
+  {
+    name: 'Chess',
+    bar: 'from-violet-500 to-fuchsia-500',
+    desc: 'Swiss (Dutch system), round robin and team events — automatic pairings, colour balancing, byes and FIDE-style tiebreaks',
+    isNew: true,
+  },
   {
     name: 'Badminton',
     bar: 'from-amber-500 to-yellow-500',
@@ -176,6 +187,34 @@ const SPORTS = [
     name: 'Throw Ball',
     bar: 'from-rose-500 to-orange-500',
     desc: 'Team and open categories with full bracket and scoring support',
+  },
+];
+
+const CHESS_FEATURES = [
+  {
+    icon: Shuffle,
+    title: 'Swiss & Round Robin pairings',
+    desc: 'Dutch-system Swiss with colour balancing and byes, or Berger tables for all-play-all.',
+  },
+  {
+    icon: Users,
+    title: 'Team chess, board by board',
+    desc: 'Team-vs-team matches with board orders, board points and match points tracked for you.',
+  },
+  {
+    icon: Scale,
+    title: 'Tiebreaks done right',
+    desc: 'Buchholz, Sonneborn-Berger and more — standings that settle ties the way arbiters expect.',
+  },
+  {
+    icon: Search,
+    title: 'Players find their board',
+    desc: 'Every player looks up their own pairing, board and colour from their phone — no crowding the notice board.',
+  },
+  {
+    icon: FileDown,
+    title: 'Printable pairing sheets',
+    desc: 'Export each round’s pairings as a PDF for the hall, and results straight after.',
   },
 ];
 
@@ -227,7 +266,7 @@ const jsonLd = [
     url: 'https://tourneycraft.app',
     logo: 'https://tourneycraft.app/logo.png',
     description:
-      'TourneyCraft helps clubs, communities, and organisations run sports tournaments end to end.',
+      'TourneyCraft helps clubs, communities, and organisations run sports and chess tournaments end to end.',
     address: {
       '@type': 'PostalAddress',
       addressLocality: 'Hyderabad',
@@ -281,7 +320,7 @@ export default function Home() {
           </h1>
 
           <p className="text-foreground/85 text-lg sm:text-xl max-w-2xl mx-auto mb-4 leading-relaxed font-medium">
-            Run any sports tournament{' '}
+            Run any sports or chess tournament{' '}
             <span className="text-amber-600 dark:text-amber-400 font-bold">end-to-end</span> — from
             the first registration to the final podium — for clubs, communities, and organisations
             of any size.
@@ -296,6 +335,16 @@ export default function Home() {
                 {s}
               </span>
             ))}
+            <a
+              href="#chess"
+              className="inline-flex items-center gap-1.5 text-sm text-violet-700 dark:text-violet-300 bg-violet-500/10 backdrop-blur-sm border border-violet-500/40 hover:border-violet-500/70 px-4 py-1.5 rounded-full font-bold transition-colors"
+            >
+              <Crown className="h-3.5 w-3.5" />
+              Chess
+              <span className="text-[10px] uppercase tracking-wider bg-violet-600 text-white px-1.5 py-0.5 rounded-full leading-none">
+                New
+              </span>
+            </a>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
@@ -447,31 +496,118 @@ export default function Home() {
               Built for Multiple Sports
             </h2>
             <p className="text-muted-foreground text-base max-w-xl mx-auto leading-relaxed">
-              One platform that understands the rules and format of each sport you love.
+              One platform that understands the rules and format of each sport you love — from the
+              court to the chessboard.
             </p>
           </Reveal>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {SPORTS.map((s, i) => (
-              <Reveal key={s.name} delay={i * 70}>
-                <Link href="/tournament">
-                  <div className="group relative h-full bg-card rounded-2xl border border-border hover:border-foreground/20 hover:shadow-xl transition-all duration-300 hover:-translate-y-1.5 cursor-pointer overflow-hidden">
+              <Reveal
+                key={s.name}
+                delay={i * 70}
+                className={s.isNew ? 'sm:col-span-2' : undefined}
+              >
+                <Link href={s.isNew ? '#chess' : '/tournament'}>
+                  <div
+                    className={`group relative h-full bg-card rounded-2xl border hover:shadow-xl transition-all duration-300 hover:-translate-y-1.5 cursor-pointer overflow-hidden ${
+                      s.isNew
+                        ? 'border-violet-500/40 hover:border-violet-500/70'
+                        : 'border-border hover:border-foreground/20'
+                    }`}
+                  >
                     <div
                       aria-hidden
                       className={`absolute left-6 top-0 h-1 w-12 rounded-b-full bg-gradient-to-r ${s.bar}`}
                     />
-                    <div className="p-6">
-                      <h3 className="text-base font-black text-foreground mb-2 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                    {s.isNew && (
+                      <div
+                        aria-hidden
+                        className="absolute -right-6 -bottom-6 text-[9rem] leading-none text-violet-500/10 select-none transition-transform duration-500 group-hover:-translate-y-1 group-hover:rotate-6"
+                      >
+                        ♞
+                      </div>
+                    )}
+                    <div className="relative p-6">
+                      <h3 className="flex items-center gap-2 text-base font-black text-foreground mb-2 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
                         {s.name}
+                        {s.isNew && (
+                          <span className="text-[10px] uppercase tracking-wider bg-violet-600 text-white px-2 py-0.5 rounded-full leading-none">
+                            New
+                          </span>
+                        )}
                       </h3>
                       <p className="text-sm text-muted-foreground leading-relaxed mb-4">{s.desc}</p>
                       <div className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 font-bold opacity-0 group-hover:opacity-100 transition-opacity">
-                        View tournaments <ChevronRight className="h-3 w-3" />
+                        {s.isNew ? 'See chess features' : 'View tournaments'}{' '}
+                        <ChevronRight className="h-3 w-3" />
                       </div>
                     </div>
                   </div>
                 </Link>
               </Reveal>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── Chess Spotlight ──────────────────────────────────────────────── */}
+      <section id="chess" className="py-20 px-4 scroll-mt-20" aria-labelledby="chess-heading">
+        <div className="max-w-5xl mx-auto">
+          <div className="grid lg:grid-cols-2 gap-10 items-center">
+            <Reveal>
+              <p className="inline-flex items-center gap-2 text-xs text-violet-700 dark:text-violet-300 font-bold uppercase tracking-widest mb-3">
+                <Crown className="h-3.5 w-3.5" />
+                New · Chess Tournaments
+              </p>
+              <h2
+                id="chess-heading"
+                className="text-4xl sm:text-5xl font-black text-foreground mb-4 leading-tight"
+              >
+                Your Next Move:{' '}
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-500 to-fuchsia-500">
+                  Chess
+                </span>
+              </h2>
+              <p className="text-muted-foreground text-base mb-8 leading-relaxed">
+                Run club rapids, school championships and inter-community team events with the
+                same ease as your court tournaments. TourneyCraft handles the pairings,
+                tiebreaks and standings — you focus on the games.
+              </p>
+              <ul className="space-y-4">
+                {CHESS_FEATURES.map((f) => {
+                  const Icon = f.icon;
+                  return (
+                    <li key={f.title} className="flex items-start gap-3">
+                      <div className="w-9 h-9 shrink-0 rounded-xl bg-violet-500/10 border border-violet-500/30 flex items-center justify-center">
+                        <Icon className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-foreground">{f.title}</p>
+                        <p className="text-sm text-muted-foreground leading-relaxed">{f.desc}</p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="flex flex-col sm:flex-row gap-3 mt-8">
+                <a
+                  href="#host"
+                  className="inline-flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-500 text-white font-black px-7 py-3.5 rounded-full text-sm shadow-lg shadow-violet-500/25 transition-all duration-200 hover:scale-105"
+                >
+                  Host a Chess Event <ChevronRight className="h-4 w-4" />
+                </a>
+                <Link
+                  href="/tournament"
+                  className="inline-flex items-center justify-center gap-2 bg-muted hover:bg-muted/80 border border-border text-foreground font-bold px-7 py-3.5 rounded-full text-sm transition-all duration-200 hover:scale-105"
+                >
+                  Browse Tournaments
+                </Link>
+              </div>
+            </Reveal>
+
+            <Reveal delay={120}>
+              <ChessPairingPreview />
+            </Reveal>
           </div>
         </div>
       </section>
