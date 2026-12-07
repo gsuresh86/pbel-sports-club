@@ -52,6 +52,10 @@ import { scoreboardPath } from '@/lib/tournament-banner';
 import { useAlertDialog } from '@/components/ui/alert-dialog-component';
 import GenerateMatchesPanel from '@/components/GenerateMatchesPanel';
 import TeamMatchLineupDialog from '@/components/TeamMatchLineupDialog';
+import { ChessOpsPanel } from '@/components/admin/chess/ChessOpsPanel';
+import { isChessSport } from '@/lib/chess';
+import { canAccessChessSection } from '@/lib/chess/operations';
+import { formatChessResult } from '@/lib/chess/results';
 import {
   isTeamTieMatch,
   isRubberMatch,
@@ -386,6 +390,14 @@ export default function MatchesPage() {
 
   const q = search.toLowerCase();
   const filteredMatches = topLevelMatches.filter(m => {
+    if (
+      tournament &&
+      isChessSport(tournament.sport) &&
+      m.sectionId &&
+      !canAccessChessSection(user?.assignedChessSections, tournament.id, m.sectionId)
+    ) {
+      return false;
+    }
     if (q) {
       const sideLabels = [
         formatAdminMatchSideLabel(m, 1, topLevelMatches, regById),
@@ -713,6 +725,9 @@ export default function MatchesPage() {
 
   // Reusable score display
   const renderScore = (match: Match) => {
+    if (isChessSport(tournament?.sport) && match.chessResult) {
+      return <span className="font-semibold tabular-nums">{formatChessResult(match.chessResult)}</span>;
+    }
     if (isRubberLineupMatch(match)) return renderTeamTieScore(match);
     if (match.status === 'completed')
       return <span className="font-semibold">{match.player1Score ?? '-'}-{match.player2Score ?? '-'}</span>;
@@ -724,6 +739,14 @@ export default function MatchesPage() {
   return (
     <div className="space-y-4 sm:space-y-6">
       {AlertDialogComponent}
+
+      {tournament && isChessSport(tournament.sport) && (
+        <ChessOpsPanel
+          tournament={tournament}
+          registrations={participants}
+          matches={matches}
+        />
+      )}
 
       <AdminListCard
         title="Matches"

@@ -52,6 +52,8 @@ import { getMatchCardDisplayScores } from '@/lib/match-scoring';
 import { tournamentTabPath, type TournamentPublicTab } from '@/lib/tournament-public-tabs';
 import { buildCategoryPodiums } from '@/lib/categoryPodium';
 import CategoryWinners from '@/components/public/CategoryWinners';
+import { ChessTournamentPanel } from '@/components/public/ChessTournamentPanel';
+import { isChessSport } from '@/lib/chess';
 
 export default function TournamentDetailView({ activeTab }: { activeTab: TournamentPublicTab }) {
   const params = useParams();
@@ -144,6 +146,7 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
 
   const getSportEmoji = (sport: string) => {
     switch (sport) {
+      case 'chess': return '♟️';
       case 'badminton': return '🏸';
       case 'table-tennis': return '🏓';
       case 'volleyball': return '🏐';
@@ -439,8 +442,20 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
         {/* ── CONTENT ────────────────────────────────────────────── */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
 
+          {tournament && isChessSport(tournament.sport) && (
+            ['overview', 'matches', 'results', 'pools'].includes(activeTab) && (
+              <div className="mb-8">
+                <ChessTournamentPanel
+                  tournament={tournament}
+                  matches={matches}
+                  publicPlayers={participants}
+                />
+              </div>
+            )
+          )}
+
           {/* OVERVIEW ─────────────────────────────────────────── */}
-          {activeTab === 'overview' && (
+          {activeTab === 'overview' && !isChessSport(tournament?.sport) && (
             <div className="space-y-8">
               {/* Categories — clickable cards linking to category pages */}
               <div className="bg-card rounded-2xl p-6 border border-border">
@@ -561,7 +576,7 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
           )}
 
           {/* FIXTURES ─────────────────────────────────────────── */}
-          {activeTab === 'matches' && (
+          {activeTab === 'matches' && !isChessSport(tournament?.sport) && (
             <div className="space-y-6">
               {fixtureMatches.length > 0 && (
                 <MatchFiltersBar
@@ -613,7 +628,7 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
           )}
 
           {/* RESULTS ────────────────────────────────────────────── */}
-          {activeTab === 'results' && (
+          {activeTab === 'results' && !isChessSport(tournament?.sport) && (
             <div className="space-y-6">
               {resultMatches.length > 0 && (
                 <MatchFiltersBar
@@ -752,7 +767,7 @@ export default function TournamentDetailView({ activeTab }: { activeTab: Tournam
           )}
 
           {/* POOLS ────────────────────────────────────────────── */}
-          {activeTab === 'pools' && tournament && (
+          {activeTab === 'pools' && tournament && !isChessSport(tournament.sport) && (
             <TournamentStandingsView
               tournament={tournament}
               pools={pools}

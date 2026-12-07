@@ -52,7 +52,7 @@ import {
 } from '@/components/ui/table';
 import { useAlertDialog } from '@/components/ui/alert-dialog-component';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
-import { User } from '@/types';
+import type { ChessSection, User } from '@/types';
 import { useRoles } from '@/hooks/use-roles';
 import {
   createStaffUserPayload,
@@ -61,6 +61,8 @@ import {
   setTournamentRolesForUser,
   stripTournamentFromUser,
 } from '@/lib/tournament-access';
+import { tournamentChessSectionsRef } from '@/lib/firestore-paths';
+import { orderBy, onSnapshot } from 'firebase/firestore';
 import { Plus, UserCog, Trash2, Eye, EyeOff, UserPlus, Users2 } from 'lucide-react';
 
 type DialogMode = 'new' | 'existing';
@@ -101,6 +103,8 @@ export function TournamentStaffSection({
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [selectedExistingId, setSelectedExistingId] = useState('');
   const [selectedRoleSlugs, setSelectedRoleSlugs] = useState<string[]>(['referee']);
+  const [chessSections, setChessSections] = useState<ChessSection[]>([]);
+  const [selectedChessSectionIds, setSelectedChessSectionIds] = useState<string[]>([]);
 
   const loadUsers = useCallback(async () => {
     if (!canManage) return;
@@ -133,6 +137,17 @@ export function TournamentStaffSection({
     loadUsers();
   }, [loadUsers]);
 
+  useEffect(() => {
+    const unsub = onSnapshot(
+      query(tournamentChessSectionsRef(tournamentId), orderBy('sortOrder', 'asc')),
+      (snap) => {
+        setChessSections(snap.docs.map((d) => ({ id: d.id, ...d.data() } as ChessSection)));
+      },
+      () => setChessSections([]),
+    );
+    return () => unsub();
+  }, [tournamentId]);
+
   const inTournament = useMemo(
     () => getStaffForTournament(users, tournamentId),
     [users, tournamentId]
@@ -154,14 +169,52 @@ export function TournamentStaffSection({
     setForm({ name: '', email: '', password: '' });
     setSelectedExistingId('');
     setSelectedRoleSlugs(['referee']);
+    setSelectedChessSectionIds([]);
     setDialogOpen(true);
   };
 
   const openEditRoles = (target: User) => {
     setEditingUser(target);
     setSelectedRoleSlugs(getRoleSlugsDisplay(target, tournamentId));
+    setSelectedChessSectionIds(target.assignedChessSections?.[tournamentId] ?? []);
     setEditDialogOpen(true);
   };
+
+  const isArbiterRole =
+    selectedRoleSlugs.includes('arbiter') ||
+    selectedRoleSlugs.includes('chief-arbiter') ||
+    selectedRoleSlugs.includes('referee');
+
+  const chessSectionPicker =
+    isArbiterRole && chessSections.length > 0 ? (
+      <div className="space-y-2 mt-2">
+        <Label>Chess sections (arbiter scope)</Label>
+        <p className="text-xs text-muted-foreground">
+          Leave none checked for all sections. Checked = only those sections.
+        </p>
+        <div className="space-y-2 rounded-md border p-3">
+          {chessSections.map((s) => {
+            const id = `chess-sec-${s.id}`;
+            return (
+              <div key={s.id} className="flex items-center gap-2">
+                <Checkbox
+                  id={id}
+                  checked={selectedChessSectionIds.includes(s.id)}
+                  onCheckedChange={(on) => {
+                    setSelectedChessSectionIds((prev) =>
+                      on ? [...prev, s.id] : prev.filter((x) => x !== s.id),
+                    );
+                  }}
+                />
+                <label htmlFor={id} className="text-sm cursor-pointer">
+                  {s.name}
+                </label>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
 
   const createNew = async () => {
     const name = form.name.trim();
@@ -186,6 +239,10 @@ export function TournamentStaffSection({
     setSubmitting(true);
     try {
       const staffPayload = createStaffUserPayload(tournamentId, selectedRoleSlugs, registry);
+      const assignedChessSections =
+        isArbiterRole && selectedChessSectionIds.length > 0
+          ? { [tournamentId]: selectedChessSectionIds }
+          : {};
       const { getAuthHeaders } = await import('@/lib/client-auth-headers');
       const response = await fetch('/api/create-user', {
         method: 'POST',
@@ -198,12 +255,13 @@ export function TournamentStaffSection({
           assignedTournaments: staffPayload.assignedTournaments,
           tournamentRoles: staffPayload.tournamentRoles,
           tournamentPermissions: staffPayload.tournamentPermissions,
+          assignedChessSections,
           isActive: true,
         }),
       });
       if (response.status === 503) {
         const { createTournamentStaffUser } = await import('@/lib/create-staff-user-client');
-        await createTournamentStaffUser({
+        const created = await createTournamentStaffUser({
           email,
           password: form.password,
           name,
@@ -212,10 +270,23 @@ export function TournamentStaffSection({
           tournamentRoles: staffPayload.tournamentRoles,
           tournamentPermissions: staffPayload.tournamentPermissions,
         });
+        if (Object.keys(assignedChessSections).length > 0 && created?.userId) {
+          await updateDoc(doc(db, 'users', created.userId), {
+            assignedChessSections,
+            updatedAt: new Date(),
+          });
+        }
       } else {
         const result = await response.json();
         if (!response.ok) {
           throw new Error(result.error || 'Failed to create staff user');
+        }
+        const newUserId = result.userId as string | undefined;
+        if (Object.keys(assignedChessSections).length > 0 && newUserId) {
+          await updateDoc(doc(db, 'users', newUserId), {
+            assignedChessSections,
+            updatedAt: new Date(),
+          });
         }
       }
       setDialogOpen(false);
@@ -249,8 +320,17 @@ export function TournamentStaffSection({
       const target = users.find((u) => u.id === selectedExistingId);
       if (!target) throw new Error('User not found');
       const update = setTournamentRolesForUser(target, tournamentId, selectedRoleSlugs, registry);
+      const assignedChessSections = {
+        ...(target.assignedChessSections ?? {}),
+      };
+      if (isArbiterRole && selectedChessSectionIds.length > 0) {
+        assignedChessSections[tournamentId] = selectedChessSectionIds;
+      } else {
+        delete assignedChessSections[tournamentId];
+      }
       await updateDoc(doc(db, 'users', selectedExistingId), {
         ...update,
+        assignedChessSections,
         updatedAt: new Date(),
       });
       setDialogOpen(false);
@@ -272,8 +352,17 @@ export function TournamentStaffSection({
     setSubmitting(true);
     try {
       const update = setTournamentRolesForUser(editingUser, tournamentId, selectedRoleSlugs, registry);
+      const assignedChessSections = {
+        ...(editingUser.assignedChessSections ?? {}),
+      };
+      if (isArbiterRole && chessSections.length > 0) {
+        assignedChessSections[tournamentId] = selectedChessSectionIds;
+      } else {
+        delete assignedChessSections[tournamentId];
+      }
       await updateDoc(doc(db, 'users', editingUser.id), {
         ...update,
+        assignedChessSections,
         updatedAt: new Date(),
       });
       setEditDialogOpen(false);
@@ -528,6 +617,7 @@ export function TournamentStaffSection({
           </div>
 
           {roleCheckboxes}
+          {chessSectionPicker}
 
           {mode === 'new' ? (
             <form
@@ -625,6 +715,7 @@ export function TournamentStaffSection({
             </DialogDescription>
           </DialogHeader>
           {roleCheckboxes}
+          {chessSectionPicker}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setEditDialogOpen(false)}>
               Cancel

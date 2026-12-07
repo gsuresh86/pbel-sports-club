@@ -119,6 +119,9 @@ export default function PublicBracketPage() {
       'kids-team-u13': 'Kids Team (U13)',
       'kids-team-u18': 'Kids Team (U18)',
       'open-team': 'Open Team',
+      'chess-under-9': 'Under 9',
+      'chess-under-13': 'Under 13',
+      'chess-open': 'Open',
     };
     return categoryMap[category] || category;
   };

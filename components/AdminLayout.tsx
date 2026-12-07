@@ -168,7 +168,7 @@ export default function AdminLayout({ children, moduleName }: AdminLayoutProps) 
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex items-center justify-between h-14 px-4 border-b border-border">
+        <div className="flex items-center justify-between h-14 px-4">
           <Link href="/" className="flex items-center gap-2 min-w-0">
             <Image src="/logo.png" alt="TourneyCraft logo" width={32} height={32} />
             <span className="text-lg font-bold text-foreground truncate">TourneyCraft</span>

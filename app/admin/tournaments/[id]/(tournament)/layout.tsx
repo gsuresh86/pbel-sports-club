@@ -261,7 +261,7 @@ export default function TournamentSidebarLayout({ children }: { children: React.
         sidebarOpen ? 'translate-x-0' : '-translate-x-full',
       )}>
         {/* Logo */}
-        <div className="flex items-center justify-between h-14 px-4 border-b border-border">
+        <div className="flex items-center justify-between h-14 px-4">
           <Link href="/" className="flex items-center gap-2 min-w-0">
             <Image src="/logo.png" alt="TourneyCraft logo" width={28} height={28} />
             <span className="text-sm font-bold text-foreground truncate">TourneyCraft</span>

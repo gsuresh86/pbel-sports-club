@@ -570,7 +570,10 @@ export default function TournamentRegistrationPage() {
   };
 
   const isRegistrationOpen = () =>
-    !!tournament && tournament.registrationOpen && new Date() <= tournament.registrationDeadline;
+    !!tournament &&
+    tournament.sport !== 'chess' &&
+    tournament.registrationOpen &&
+    new Date() <= tournament.registrationDeadline;
 
   const getSportBanner = (sport: string) => {
     switch (sport) {
@@ -1311,9 +1314,13 @@ export default function TournamentRegistrationPage() {
               <Clock className="h-12 w-12 text-gray-400 mx-auto mb-4" />
               <h3 className="text-lg font-medium text-gray-900 mb-2">Registration Closed</h3>
               <p className="text-gray-600 mb-4">
-                Registration for this tournament is currently closed.
-                {!tournament!.registrationOpen && ' Registration is disabled.'}
-                {new Date() > tournament!.registrationDeadline && ' The registration deadline has passed.'}
+                {tournament!.sport === 'chess'
+                  ? 'Chess events use admin-only player entry. Ask the organizer to add you to the starting list.'
+                  : 'Registration for this tournament is currently closed.'}
+                {tournament!.sport !== 'chess' && !tournament!.registrationOpen && ' Registration is disabled.'}
+                {tournament!.sport !== 'chess' &&
+                  new Date() > tournament!.registrationDeadline &&
+                  ' The registration deadline has passed.'}
               </p>
               <Link href="/"><Button>Go Home</Button></Link>
             </div>

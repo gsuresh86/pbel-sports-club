@@ -2,7 +2,7 @@
 
 import { messaging } from './firebase';
 import { getToken, onMessage } from 'firebase/messaging';
-import { doc, updateDoc, getDoc } from 'firebase/firestore';
+import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { User } from '@/types';
 
@@ -10,8 +10,42 @@ import { User } from '@/types';
 // For now, using a placeholder - you'll need to replace this with your actual VAPID key
 const VAPID_KEY = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY || '';
 
+function notificationErrorCode(error: unknown): string {
+  return error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+}
+
+/** Push setup can fail without affecting sign-in. These are not app bugs. */
+function isOptionalNotificationFailure(error: unknown): boolean {
+  const code = notificationErrorCode(error);
+  return (
+    code === 'installations/app-offline' ||
+    code === 'installations/request-failed' ||
+    code === 'messaging/failed-service-worker-registration' ||
+    code === 'messaging/token-subscribe-failed' ||
+    code === 'messaging/token-unsubscribe-failed'
+  );
+}
+
+async function readFcmToken(
+  registration: ServiceWorkerRegistration | undefined,
+): Promise<string | null> {
+  if (!messaging) return null;
+
+  const tokenOptions: { vapidKey?: string; serviceWorkerRegistration?: ServiceWorkerRegistration } = {};
+  if (VAPID_KEY.trim() !== '') tokenOptions.vapidKey = VAPID_KEY;
+  if (registration) tokenOptions.serviceWorkerRegistration = registration;
+
+  const token = await getToken(messaging, tokenOptions);
+  if (!token) {
+    console.warn('No FCM token available. Configure Web Push certificates in Firebase Console.');
+    return null;
+  }
+  return token;
+}
+
 /**
- * Request notification permission and get FCM token
+ * Request notification permission and get FCM token.
+ * Returns null when push is unavailable. Never throws.
  */
 export async function requestNotificationPermission(): Promise<string | null> {
   if (!messaging) {
@@ -19,44 +53,38 @@ export async function requestNotificationPermission(): Promise<string | null> {
     return null;
   }
 
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    console.warn('Skipping push setup: browser is offline');
+    return null;
+  }
+
   try {
-    // Check if service worker is ready
+    let registration: ServiceWorkerRegistration | undefined;
     if ('serviceWorker' in navigator) {
-      const registration = await navigator.serviceWorker.ready;
-      if (!registration) {
-        console.warn('Service Worker is not ready');
-        return null;
-      }
+      registration = await navigator.serviceWorker.ready;
     }
 
-    // Request permission
     const permission = await Notification.requestPermission();
-    
-    if (permission === 'granted') {
-      console.log('Notification permission granted');
-      
-      // Get FCM token
-      // If VAPID_KEY is empty, Firebase will use the default key from Firebase Console
-      const tokenOptions: { vapidKey?: string } = {};
-      if (VAPID_KEY && VAPID_KEY.trim() !== '') {
-        tokenOptions.vapidKey = VAPID_KEY;
-      }
-      
-      const token = await getToken(messaging, tokenOptions);
-      
-      if (token) {
-        console.log('FCM Token obtained:', token.substring(0, 20) + '...');
-        return token;
-      } else {
-        console.warn('No FCM token available. Make sure you have configured Web Push certificates in Firebase Console.');
-        return null;
-      }
-    } else {
+    if (permission !== 'granted') {
       console.warn('Notification permission denied:', permission);
       return null;
     }
-  } catch (error: any) {
-    console.error('Error requesting notification permission:', error);
+
+    try {
+      return await readFcmToken(registration);
+    } catch (error) {
+      if (!isOptionalNotificationFailure(error)) throw error;
+      console.warn('Push token unavailable, retrying once:', notificationErrorCode(error));
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (navigator.onLine === false) return null;
+      return await readFcmToken(registration);
+    }
+  } catch (error) {
+    if (isOptionalNotificationFailure(error)) {
+      console.warn('Push notifications skipped:', notificationErrorCode(error));
+    } else {
+      console.warn('Error requesting notification permission:', error);
+    }
     return null;
   }
 }
@@ -73,8 +101,7 @@ export async function saveFCMToken(userId: string, token: string): Promise<void>
     });
     console.log('FCM token saved for user:', userId);
   } catch (error) {
-    console.error('Error saving FCM token:', error);
-    throw error;
+    console.warn('Error saving FCM token:', error);
   }
 }
 
@@ -108,8 +135,8 @@ export async function initializeNotifications(user: User): Promise<void> {
       await navigator.serviceWorker.ready;
       console.log('Service Worker is ready');
     } catch (error) {
-      console.error('Service Worker registration failed:', error);
-      return; // Don't proceed if service worker registration fails
+      console.warn('Service Worker registration failed:', error);
+      return;
     }
 
     // Request permission and get token
@@ -141,7 +168,7 @@ export async function initializeNotifications(user: User): Promise<void> {
       }
     }
   } catch (error) {
-    console.error('Error initializing notifications:', error);
+    console.warn('Error initializing notifications:', error);
   }
 }
 

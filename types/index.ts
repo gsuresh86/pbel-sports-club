@@ -18,7 +18,10 @@ export type Permission =
   | 'tournament.results'
   | 'tournament.finance'
   | 'tournament.users'
-  | 'tournament.testimonials';
+  | 'tournament.testimonials'
+  | 'tournament.chess.pair'
+  | 'tournament.chess.approve'
+  | 'tournament.chess.round-control';
 
 export interface Role {
   id: string;
@@ -51,6 +54,11 @@ export interface User {
   fcmTokenUpdatedAt?: Date;
   /** How this account was created. */
   authProvider?: 'password' | 'google';
+  /**
+   * Chess arbiter section scope per tournament.
+   * Empty/missing = all sections (organizer/chief). Listed ids = only those sections.
+   */
+  assignedChessSections?: Record<string, string[]>;
 }
 
 export interface Notification {
@@ -79,9 +87,47 @@ export interface TournamentContact {
   phone: string;
 }
 
-export type SportType = 'badminton' | 'table-tennis' | 'volleyball' | 'throw-ball';
+export type SportType = 'badminton' | 'table-tennis' | 'volleyball' | 'throw-ball' | 'chess';
 export type TournamentType = 'individual' | 'team' | 'mixed';
-export type CategoryType = 'girls-under-13' | 'boys-under-13' | 'girls-under-18' | 'boys-under-18' | 'mens-single' | 'womens-single' | 'mens-doubles' | 'womens-doubles' | 'mixed-doubles' | 'family-doubles' | 'mens-team' | 'womens-team' | 'kids-team-u13' | 'kids-team-u18' | 'open-team';
+export type CategoryType =
+  | 'girls-under-13'
+  | 'boys-under-13'
+  | 'girls-under-18'
+  | 'boys-under-18'
+  | 'mens-single'
+  | 'womens-single'
+  | 'mens-doubles'
+  | 'womens-doubles'
+  | 'mixed-doubles'
+  | 'family-doubles'
+  | 'mens-team'
+  | 'womens-team'
+  | 'kids-team-u13'
+  | 'kids-team-u18'
+  | 'open-team'
+  | 'chess-under-9'
+  | 'chess-under-13'
+  | 'chess-open';
+
+export type ChessFormat = 'swiss' | 'round-robin' | 'knockout' | 'team';
+export type ChessTiebreak =
+  | 'points'
+  | 'buchholz'
+  | 'buchholz-cut1'
+  | 'sonneborn-berger'
+  | 'wins'
+  | 'name';
+export type ChessResult =
+  | 'white-win'
+  | 'black-win'
+  | 'draw'
+  | 'bye'
+  | 'forfeit-white'
+  | 'forfeit-black'
+  | 'unplayed';
+export type ChessRoundStatus = 'draft' | 'approved' | 'published' | 'closed';
+export type ChessPlayerStatus = 'active' | 'withdrawn' | 'late';
+export type ChessSectionStatus = 'active' | 'completed' | 'archived';
 
 export interface Tournament {
   id: string;
@@ -140,9 +186,104 @@ export interface Tournament {
   paymentAccounts?: PaymentAccount[];
   /** Default number of qualifiers per pool for knockout rounds, by category */
   categoryQualifyCounts?: Partial<Record<CategoryType, number>>;
+  /** Chess-only: tournament format */
+  chessFormat?: ChessFormat;
+  /** Chess-only: planned Swiss / RR rounds */
+  chessRounds?: number;
+  /** Chess-only: boards per team match (default 4) */
+  chessBoards?: number;
+  /** Chess-only: time-control label, e.g. "15+10" */
+  chessTimeControl?: string;
+  /** Chess-only: recorded FIDE ruleset / engine revision label */
+  chessRuleset?: string;
+  /** Chess-only: ordered tie-break methods */
+  chessTiebreaks?: ChessTiebreak[];
+  /** Chess-only: when the starting list was locked (ISO or Date) */
+  registrationLockedAt?: Date | string | null;
   createdAt: Date;
   updatedAt: Date;
   createdBy: string;
+}
+
+/** Independent pairing pool within a chess tournament (Under 9, Under 13, Open, …). */
+export interface ChessSection {
+  id: string;
+  tournamentId: string;
+  name: string;
+  slug: string;
+  eligibilityNote?: string;
+  status: ChessSectionStatus;
+  sortOrder: number;
+  createdAt: Date;
+  updatedAt?: Date;
+}
+
+/** One Swiss / RR round for a single chess section. */
+export interface ChessRound {
+  id: string;
+  tournamentId: string;
+  sectionId: string;
+  roundNumber: number;
+  status: ChessRoundStatus;
+  generatedAt?: Date;
+  approvedAt?: Date;
+  approvedBy?: string;
+  publishedAt?: Date;
+  publishedBy?: string;
+  closedAt?: Date;
+  closedBy?: string;
+  engineNotes?: string;
+  /** Engine output before any arbiter overrides */
+  enginePairings?: ChessPairingDraft[];
+  createdAt: Date;
+  updatedAt?: Date;
+}
+
+export interface ChessPairingDraft {
+  boardNumber: number;
+  whitePlayerId: string;
+  blackPlayerId: string | null;
+  isBye?: boolean;
+  notes?: string;
+}
+
+export interface ChessStandingSnapshot {
+  id: string;
+  tournamentId: string;
+  sectionId: string;
+  roundId: string;
+  roundNumber: number;
+  rows: ChessStandingRow[];
+  createdAt: Date;
+  createdBy?: string;
+}
+
+export interface ChessStandingRow {
+  playerId: string;
+  name: string;
+  rank: number;
+  points: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  buchholz: number;
+  buchholzCut1: number;
+  sonnebornBerger: number;
+  roundResults: string[];
+}
+
+export interface AuditLogEntry {
+  id: string;
+  tournamentId: string;
+  actorId: string;
+  actorName?: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+  reason?: string;
+  createdAt: Date;
 }
 
 export interface Registration {
@@ -202,6 +343,20 @@ export interface Registration {
   registeredAt: Date;
   approvedAt?: Date;
   approvedBy?: string;
+  /** Chess-only: section this player belongs to */
+  chessSectionId?: string;
+  /** Chess-only: optional rating for seeding */
+  chessRating?: number;
+  /** Chess-only: FIDE id or external id */
+  fideId?: string;
+  /** Chess-only: school or club name */
+  schoolOrClub?: string;
+  /** Chess-only: rating snapshotted when starting list is locked */
+  ratingSnapshot?: number;
+  /** Chess-only: active / withdrawn / late after lock */
+  chessPlayerStatus?: ChessPlayerStatus;
+  /** Optional link from a signed-in user account to this registration */
+  linkedUserId?: string;
 }
 
 /**
@@ -216,6 +371,11 @@ export interface PublicPlayer {
   profilePhotoUrl?: string;
   partnerProfilePhotoUrl?: string;
   selectedCategory: CategoryType;
+  /** Chess-only public fields — never include phone, email, or DOB */
+  chessSectionId?: string;
+  chessRating?: number;
+  schoolOrClub?: string;
+  chessPlayerStatus?: ChessPlayerStatus;
   updatedAt?: Date;
 }
 
@@ -302,6 +462,22 @@ export interface Match {
   notes?: string;
   /** Override tournament default: 11pt or 21pt single set, best of 3 (11/15/21pt), or 30pt single set */
   matchFormat?: 'single-set-11' | 'single-set' | 'best-of-3' | 'best-of-3-11pt' | 'best-of-3-15pt' | 'best-of-5-11pt' | 'single-set-30';
+  /** Chess-only fields — omitted on racket matches */
+  sectionId?: string;
+  roundNumber?: number;
+  boardNumber?: number;
+  /** Registration id of the player who has White (may differ from player1 after color swap) */
+  whitePlayerId?: string;
+  chessResult?: ChessResult;
+  overrideReason?: string;
+  /** Knockout only: who advances after a draw */
+  tiebreakWinnerId?: string;
+  resultEnteredBy?: string;
+  resultUpdatedBy?: string;
+  resultUpdatedAt?: Date;
+  previousResult?: ChessResult | null;
+  /** Chess round document id this pairing belongs to */
+  chessRoundId?: string;
   updatedAt: Date;
   createdBy: string;
 }

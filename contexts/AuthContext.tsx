@@ -112,12 +112,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           userDataWithId.role === 'tournament-admin' ||
           userDataWithId.role === 'staff'
         ) {
-          try {
-            const { initializeNotifications } = await import('@/lib/notifications');
-            await initializeNotifications(userDataWithId);
-          } catch (error) {
-            console.error('Error initializing notifications:', error);
-          }
+          void import('@/lib/notifications')
+            .then(({ initializeNotifications }) => initializeNotifications(userDataWithId))
+            .catch((error) => {
+              console.warn('Error initializing notifications:', error);
+            });
         }
         return;
       }

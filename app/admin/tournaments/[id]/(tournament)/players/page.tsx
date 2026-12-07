@@ -45,6 +45,8 @@ import { Download, Edit, Loader2, Search, Users, X } from 'lucide-react';
 import Image from 'next/image';
 import { useTournamentPageGate } from '@/hooks/use-tournament-page-gate';
 import { cn } from '@/lib/utils';
+import { isChessSport } from '@/lib/chess';
+import { ChessPlayersPanel } from '@/components/admin/chess/ChessPlayersPanel';
 
 export default function PlayersPage() {
   const { tournamentId, queriesEnabled } = useTournamentPageGate('players');
@@ -173,6 +175,18 @@ export default function PlayersPage() {
   };
 
   if (!tournament) return null;
+
+  if (isChessSport(tournament.sport)) {
+    return (
+      <div className="space-y-4">
+        <ChessPlayersPanel
+          tournament={tournament}
+          registrations={registrationsData}
+          onChanged={() => invalidateTournament(tournamentId)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[calc(100dvh-14rem)] min-h-[280px] flex-col overflow-hidden">

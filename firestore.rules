@@ -118,7 +118,15 @@ service cloud.firestore {
     // Privileged fields users must never change on their own document
     function userPrivilegeKeysChanged() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasAny(['role', 'tournamentPermissions', 'tournamentRoles', 'assignedTournaments', 'isActive', 'createdBy']);
+        .hasAny([
+          'role',
+          'tournamentPermissions',
+          'tournamentRoles',
+          'assignedTournaments',
+          'assignedChessSections',
+          'isActive',
+          'createdBy',
+        ]);
     }
 
     // User documents - allow authenticated users to read their own document
@@ -238,6 +246,52 @@ service cloud.firestore {
       allow delete: if request.auth != null && canManageTournamentMatches(tournamentId);
     }
 
+    // Chess sections — public read; staff with match/chess permissions write
+    match /tournaments/{tournamentId}/chessSections/{sectionId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null && (
+        canManageTournamentDocument(tournamentId)
+        || hasTournamentPermission(tournamentId, 'tournament.chess.pair')
+        || hasTournamentPermission(tournamentId, 'tournament.chess.approve')
+        || hasTournamentPermission(tournamentId, 'tournament.chess.round-control')
+      );
+    }
+
+    // Chess rounds — public read of published/closed; staff write all
+    match /tournaments/{tournamentId}/chessRounds/{roundId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null && (
+        canManageTournamentDocument(tournamentId)
+        || hasTournamentPermission(tournamentId, 'tournament.chess.pair')
+        || hasTournamentPermission(tournamentId, 'tournament.chess.approve')
+        || hasTournamentPermission(tournamentId, 'tournament.chess.round-control')
+      );
+    }
+
+    // Chess audit log — staff read/write only
+    match /tournaments/{tournamentId}/auditLog/{entryId} {
+      allow read: if request.auth != null && (
+        isAdmin()
+        || canManageTournamentDocument(tournamentId)
+        || hasTournamentPermission(tournamentId, 'tournament.chess.round-control')
+      );
+      allow create: if request.auth != null && (
+        canManageTournamentMatches(tournamentId)
+        || hasTournamentPermission(tournamentId, 'tournament.chess.pair')
+        || hasTournamentPermission(tournamentId, 'tournament.chess.approve')
+        || hasTournamentPermission(tournamentId, 'tournament.chess.round-control')
+      );
+      allow update, delete: if request.auth != null && isAdmin();
+    }
+
+    match /tournaments/{tournamentId}/chessStandingSnapshots/{snapshotId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null && (
+        canManageTournamentDocument(tournamentId)
+        || hasTournamentPermission(tournamentId, 'tournament.chess.round-control')
+      );
+    }
+
     // Collection group queries on `matches` (e.g. find match by id without tournament in URL)
     match /{path=**}/matches/{matchId} {
       allow read: if true;
@@ -314,7 +368,8 @@ service cloud.firestore {
       allow create, update: if
         request.resource.data.keys().hasOnly([
           'tournamentId', 'name', 'partnerName', 'profilePhotoUrl',
-          'partnerProfilePhotoUrl', 'selectedCategory', 'updatedAt'
+          'partnerProfilePhotoUrl', 'selectedCategory', 'updatedAt',
+          'chessSectionId', 'chessRating', 'schoolOrClub', 'chessPlayerStatus'
         ])
         && request.resource.data.tournamentId == tournamentId
         && request.resource.data.name is string

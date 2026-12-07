@@ -60,6 +60,10 @@ import {
   isSystemAdmin,
   isTournamentStaff,
 } from '@/lib/permissions';
+import { isChessSport } from '@/lib/chess';
+import { ChessResultEntry } from '@/components/admin/chess/ChessResultEntry';
+import { canAccessChessSection, saveChessResult } from '@/lib/chess/operations';
+import type { ChessResult } from '@/types';
 
 function resolveWinnerSide(match: Match, winner: string, regById: Map<string, Registration>): 1 | 2 | null {
   if (!winner) return null;
@@ -140,11 +144,15 @@ export default function LiveScoringPage() {
     : winner;
 
   const tournamentIdForAccess = match?.tournamentId ?? '';
+  const canAccessChessMatchSection =
+    !match?.sectionId ||
+    canAccessChessSection(user?.assignedChessSections, match.tournamentId, match.sectionId);
   const canAccessScoring =
     !!user &&
     !!tournamentIdForAccess &&
     canAccessTournamentConsole(user, tournamentIdForAccess) &&
-    canWriteMatches(user, tournamentIdForAccess);
+    canWriteMatches(user, tournamentIdForAccess) &&
+    canAccessChessMatchSection;
   const canAttemptScoring =
     !!user &&
     (isSystemAdmin(user.role) ||
@@ -785,6 +793,58 @@ export default function LiveScoringPage() {
           >
             Back to Matches
           </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (tournament && isChessSport(tournament.sport)) {
+    const whiteId = match.whitePlayerId || match.player1Id;
+    const whiteName =
+      match.player1Id === whiteId ? match.player1Name : match.player2Name;
+    const blackName =
+      match.player2Id === 'bye'
+        ? null
+        : match.player1Id === whiteId
+          ? match.player2Name
+          : match.player1Name;
+    return (
+      <div className="min-h-dvh bg-muted px-3 py-4 sm:px-4">
+        <div className="max-w-lg mx-auto space-y-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="touch-manipulation -ml-1 px-2"
+            onClick={() => router.push(matchesBackHref)}
+          >
+            <ArrowLeft className="h-4 w-4 mr-1" />
+            Matches
+          </Button>
+          <h1 className="text-xl font-semibold">
+            {match.round} · Board {match.boardNumber ?? '—'}
+          </h1>
+          <ChessResultEntry
+            match={match}
+            whiteName={whiteName}
+            blackName={blackName}
+            disabled={!canAccessScoring}
+            onSave={async (result: ChessResult, tiebreakWinnerId) => {
+              if (!user) throw new Error('Sign in required');
+              await saveChessResult({
+                tournamentId: match.tournamentId,
+                matchId: match.id,
+                result,
+                actorId: user.id,
+                actorName: user.name,
+                tiebreakWinnerId,
+              });
+              invalidateTournament(match.tournamentId);
+              const refreshed = await findMatchById(match.id, match.tournamentId);
+              if (refreshed) {
+                setMatch({ id: refreshed.ref.id, ...refreshed.data } as Match);
+              }
+            }}
+          />
         </div>
       </div>
     );

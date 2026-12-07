@@ -12,13 +12,15 @@ import { useAuth } from '@/contexts/AuthContext';
 import { authErrorMessage } from '@/lib/auth-errors';
 import { db } from '@/lib/firebase';
 import { isSystemAdmin } from '@/lib/permissions';
-import type { SportType, Tournament } from '@/types';
+import type { CategoryType, SportType, Tournament } from '@/types';
+import { seedDefaultChessSections } from '@/lib/chess/operations';
 
 const SPORTS: { value: SportType; label: string }[] = [
   { value: 'badminton', label: 'Badminton' },
   { value: 'table-tennis', label: 'Table Tennis' },
   { value: 'volleyball', label: 'Volleyball' },
   { value: 'throw-ball', label: 'Throw Ball' },
+  { value: 'chess', label: 'Chess' },
 ];
 
 const EMPTY = {
@@ -131,18 +133,23 @@ export default function HostTournamentPage() {
       return;
     }
 
+    const isChess = form.sport === 'chess';
     const payload = {
       name: form.name.trim(),
       sport: form.sport,
       tournamentType: 'individual' as const,
-      categories: [],
+      categories: isChess
+        ? (['chess-under-9', 'chess-under-13', 'chess-open'] as CategoryType[])
+        : [],
       startDate: start,
       endDate: end,
-      venue: form.venue.trim() || 'TBD',
+      venue: form.venue.trim() || (isChess ? 'PBEL City Club House' : 'TBD'),
       description: form.description.trim(),
       registrationDeadline: start,
       currentParticipants: 0,
-      rules: 'Standard tournament rules apply.',
+      rules: isChess
+        ? 'FIDE Laws of Chess. Swiss Dutch pairings. Contact details stay private.'
+        : 'Standard tournament rules apply.',
       status: 'upcoming' as const,
       registrationOpen: false,
       isPublic: false,
@@ -152,6 +159,15 @@ export default function HostTournamentPage() {
       organisation: form.organisation.trim(),
       createdBy: user.id,
       updatedAt: new Date(),
+      ...(isChess
+        ? {
+            chessFormat: 'swiss' as const,
+            chessRounds: 5,
+            chessBoards: 4,
+            chessTimeControl: '15+10',
+            chessRuleset: 'FIDE-Dutch-C.04.3-2024',
+          }
+        : {}),
     };
 
     setSubmitting(true);
@@ -161,11 +177,17 @@ export default function HostTournamentPage() {
           ...payload,
           rejectionReason: null,
         });
+        if (isChess) {
+          await seedDefaultChessSections(editingId).catch(() => undefined);
+        }
       } else {
-        await addDoc(collection(db, 'tournaments'), {
+        const created = await addDoc(collection(db, 'tournaments'), {
           ...payload,
           createdAt: new Date(),
         });
+        if (isChess) {
+          await seedDefaultChessSections(created.id).catch(() => undefined);
+        }
       }
       setForm(EMPTY);
       setEditingId(null);

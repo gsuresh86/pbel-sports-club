@@ -11,7 +11,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from '@/components/ui/drawer';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Tournament, SportType, TournamentType, CategoryType, PaymentAccount, TournamentContact } from '@/types';
+import {
+  Tournament,
+  SportType,
+  TournamentType,
+  CategoryType,
+  PaymentAccount,
+  TournamentContact,
+  ChessFormat,
+  ChessTiebreak,
+} from '@/types';
 import { MATCH_FORMAT_SELECT_OPTIONS, type MatchFormat } from '@/lib/match-scoring';
 import { ImageUpload } from '@/components/ui/image-upload';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
@@ -22,12 +31,20 @@ import {
   getTournamentContacts,
   normalizeTournamentContactsForForm,
 } from '@/lib/utils';
+import {
+  DEFAULT_CHESS_TOURNAMENT,
+  DEFAULT_CHESS_SECTIONS,
+  isChessSport,
+  CHESS_RULESET_LABEL,
+} from '@/lib/chess';
+import { seedDefaultChessSections } from '@/lib/chess/operations';
 import { Plus, ScrollText, X, MessageCircle, DollarSign, ExternalLink } from 'lucide-react';
 
 const sports = [
   { value: 'badminton', label: 'Badminton', icon: '🏸' },
   { value: 'table-tennis', label: 'Table Tennis', icon: '🏓' },
   { value: 'volleyball', label: 'Volleyball', icon: '🏐' },
+  { value: 'chess', label: 'Chess', icon: '♟️' },
   { value: 'tennis', label: 'Tennis', icon: '🎾' },
   { value: 'basketball', label: 'Basketball', icon: '🏀' },
   { value: 'football', label: 'Football', icon: '⚽' },
@@ -35,6 +52,8 @@ const sports = [
   { value: 'throw-ball', label: 'Throw Ball', icon: '🏐' },
   { value: 'other', label: 'Other Sport', icon: '🏆' },
 ];
+
+const CHESS_CATEGORIES: CategoryType[] = DEFAULT_CHESS_SECTIONS.map((s) => s.category);
 
 type TournamentFormData = {
   name: string;
@@ -69,7 +88,22 @@ type TournamentFormData = {
   limitRegistrationsPerParticipant: boolean;
   maxRegistrationsPerParticipant: string;
   paymentAccounts: PaymentAccount[];
+  chessFormat: ChessFormat;
+  chessRounds: string;
+  chessBoards: string;
+  chessTimeControl: string;
+  chessRuleset: string;
+  chessTiebreaks: ChessTiebreak[];
 };
+
+const TIEBREAK_OPTIONS: { value: ChessTiebreak; label: string }[] = [
+  { value: 'points', label: 'Points' },
+  { value: 'buchholz', label: 'Buchholz' },
+  { value: 'buchholz-cut1', label: 'Buchholz cut-1' },
+  { value: 'sonneborn-berger', label: 'Sonneborn–Berger' },
+  { value: 'wins', label: 'Wins' },
+  { value: 'name', label: 'Name' },
+];
 
 const emptyFormData = (): TournamentFormData => ({
   name: '',
@@ -107,6 +141,12 @@ const emptyFormData = (): TournamentFormData => ({
   limitRegistrationsPerParticipant: true,
   maxRegistrationsPerParticipant: '3',
   paymentAccounts: [],
+  chessFormat: DEFAULT_CHESS_TOURNAMENT.chessFormat,
+  chessRounds: String(DEFAULT_CHESS_TOURNAMENT.chessRounds),
+  chessBoards: String(DEFAULT_CHESS_TOURNAMENT.chessBoards),
+  chessTimeControl: DEFAULT_CHESS_TOURNAMENT.chessTimeControl,
+  chessRuleset: CHESS_RULESET_LABEL,
+  chessTiebreaks: [...DEFAULT_CHESS_TOURNAMENT.chessTiebreaks],
 });
 
 function tournamentToFormData(tournament: Tournament): TournamentFormData {
@@ -145,6 +185,14 @@ function tournamentToFormData(tournament: Tournament): TournamentFormData {
     limitRegistrationsPerParticipant: tournament.limitRegistrationsPerParticipant ?? true,
     maxRegistrationsPerParticipant: tournament.maxRegistrationsPerParticipant?.toString() || '3',
     paymentAccounts: tournament.paymentAccounts || [],
+    chessFormat: tournament.chessFormat || DEFAULT_CHESS_TOURNAMENT.chessFormat,
+    chessRounds: String(tournament.chessRounds ?? DEFAULT_CHESS_TOURNAMENT.chessRounds),
+    chessBoards: String(tournament.chessBoards ?? DEFAULT_CHESS_TOURNAMENT.chessBoards),
+    chessTimeControl: tournament.chessTimeControl || DEFAULT_CHESS_TOURNAMENT.chessTimeControl,
+    chessRuleset: tournament.chessRuleset || CHESS_RULESET_LABEL,
+    chessTiebreaks: tournament.chessTiebreaks?.length
+      ? [...tournament.chessTiebreaks]
+      : [...DEFAULT_CHESS_TOURNAMENT.chessTiebreaks],
   };
 }
 
@@ -320,7 +368,19 @@ export function TournamentFormDrawer({
         registrationOpen: formData.registrationOpen,
         isPublic: formData.isPublic,
         showRegistrationTitle: formData.showRegistrationTitle,
-        ...(!editingTournament && { matchFormat: formData.matchFormat }),
+        ...(!editingTournament &&
+          !isChessSport(formData.sport) && { matchFormat: formData.matchFormat }),
+        ...(isChessSport(formData.sport) && {
+          chessFormat: formData.chessFormat,
+          chessRounds: parseInt(formData.chessRounds, 10) || 5,
+          chessBoards: parseInt(formData.chessBoards, 10) || 4,
+          chessTimeControl: formData.chessTimeControl,
+          chessRuleset: formData.chessRuleset || CHESS_RULESET_LABEL,
+          chessTiebreaks: formData.chessTiebreaks.length
+            ? formData.chessTiebreaks
+            : ([...DEFAULT_CHESS_TOURNAMENT.chessTiebreaks] as ChessTiebreak[]),
+          registrationOpen: false,
+        }),
         showTowerAndFlat: formData.showTowerAndFlat,
         showEmergencyContact: formData.showEmergencyContact,
         showIsResident: formData.showIsResident,
@@ -393,6 +453,14 @@ export function TournamentFormDrawer({
           ...tournamentData,
           createdAt: new Date(),
         });
+
+        if (isChessSport(formData.sport)) {
+          try {
+            await seedDefaultChessSections(docRef.id);
+          } catch (error) {
+            console.error('Error seeding chess sections:', error);
+          }
+        }
 
         try {
           const { notifyAdminsNewTournament } = await import('@/lib/notification-utils');
@@ -482,6 +550,19 @@ export function TournamentFormDrawer({
                     if (value === 'volleyball' || value === 'throw-ball') {
                       newFormData.tournamentType = 'team';
                     }
+                    if (value === 'chess') {
+                      newFormData.name = newFormData.name || DEFAULT_CHESS_TOURNAMENT.name;
+                      newFormData.venue = newFormData.venue || DEFAULT_CHESS_TOURNAMENT.venue;
+                      newFormData.startDate = newFormData.startDate || '2026-12-13';
+                      newFormData.endDate = newFormData.endDate || '2026-12-13';
+                      newFormData.categories = [...CHESS_CATEGORIES];
+                      newFormData.registrationOpen = false;
+                      newFormData.showTowerAndFlat = false;
+                      newFormData.showTshirtSize = false;
+                      newFormData.showIsResident = false;
+                      newFormData.tournamentType =
+                        newFormData.chessFormat === 'team' ? 'team' : 'individual';
+                    }
                     setFormData(newFormData);
                   }}>
                     <SelectTrigger>
@@ -517,13 +598,20 @@ export function TournamentFormDrawer({
 
               <div className="space-y-2">
                 <Label>Categories</Label>
-                <p className="text-sm text-muted-foreground">Select tournament categories</p>
+                <p className="text-sm text-muted-foreground">
+                  {isChessSport(formData.sport)
+                    ? 'Chess sections (Under 9, Under 13, Open). Pairings never cross sections.'
+                    : 'Select tournament categories'}
+                </p>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-2 max-h-40 overflow-y-auto border rounded-lg p-3">
-                  {[
-                    'girls-under-13', 'boys-under-13', 'girls-under-18', 'boys-under-18',
-                    'mens-single', 'womens-single', 'mens-doubles', 'womens-doubles', 'mixed-doubles', 'family-doubles',
-                    'mens-team', 'womens-team', 'kids-team-u13', 'kids-team-u18', 'open-team',
-                  ].map((category) => (
+                  {(isChessSport(formData.sport)
+                    ? CHESS_CATEGORIES
+                    : [
+                        'girls-under-13', 'boys-under-13', 'girls-under-18', 'boys-under-18',
+                        'mens-single', 'womens-single', 'mens-doubles', 'womens-doubles', 'mixed-doubles', 'family-doubles',
+                        'mens-team', 'womens-team', 'kids-team-u13', 'kids-team-u18', 'open-team',
+                      ]
+                  ).map((category) => (
                     <div key={category} className="flex items-center space-x-2">
                       <Checkbox
                         id={`category-${category}`}
@@ -681,7 +769,7 @@ export function TournamentFormDrawer({
                     </SelectContent>
                   </Select>
                 </div>
-                {!editingTournament && (
+                {!editingTournament && !isChessSport(formData.sport) && (
                   <div className="space-y-2">
                     <Label htmlFor="matchFormat">Match Format</Label>
                     <Select value={formData.matchFormat} onValueChange={(value: MatchFormat) => setFormData({ ...formData, matchFormat: value })}>
@@ -699,6 +787,114 @@ export function TournamentFormDrawer({
                   </div>
                 )}
               </div>
+
+              {isChessSport(formData.sport) && (
+                <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-4">
+                  <div>
+                    <h3 className="text-sm font-semibold">Chess settings</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Admin-only registration. Pairings use {CHESS_RULESET_LABEL} (not FIDE-certified).
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Format</Label>
+                      <Select
+                        value={formData.chessFormat}
+                        onValueChange={(value: ChessFormat) =>
+                          setFormData({
+                            ...formData,
+                            chessFormat: value,
+                            tournamentType: value === 'team' ? 'team' : 'individual',
+                          })
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="swiss">Swiss (Dutch)</SelectItem>
+                          <SelectItem value="round-robin">Round robin (Berger)</SelectItem>
+                          <SelectItem value="knockout">Knockout</SelectItem>
+                          <SelectItem value="team">Team boards</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="chessTimeControl">Time control</Label>
+                      <Input
+                        id="chessTimeControl"
+                        value={formData.chessTimeControl}
+                        onChange={(e) => setFormData({ ...formData, chessTimeControl: e.target.value })}
+                        placeholder="15+10"
+                      />
+                    </div>
+                    {(formData.chessFormat === 'swiss' || formData.chessFormat === 'round-robin') && (
+                      <div className="space-y-2">
+                        <Label htmlFor="chessRounds">Planned rounds</Label>
+                        <Input
+                          id="chessRounds"
+                          type="number"
+                          min={1}
+                          value={formData.chessRounds}
+                          onChange={(e) => setFormData({ ...formData, chessRounds: e.target.value })}
+                        />
+                      </div>
+                    )}
+                    {formData.chessFormat === 'team' && (
+                      <div className="space-y-2">
+                        <Label htmlFor="chessBoards">Boards per match</Label>
+                        <Input
+                          id="chessBoards"
+                          type="number"
+                          min={1}
+                          max={10}
+                          value={formData.chessBoards}
+                          onChange={(e) => setFormData({ ...formData, chessBoards: e.target.value })}
+                        />
+                      </div>
+                    )}
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="chessRuleset">Ruleset label</Label>
+                      <Input
+                        id="chessRuleset"
+                        value={formData.chessRuleset}
+                        onChange={(e) => setFormData({ ...formData, chessRuleset: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>Tie-break order</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Checked methods apply top to bottom. Points should stay first.
+                      </p>
+                      <div className="space-y-2 rounded-md border p-3">
+                        {TIEBREAK_OPTIONS.map((opt) => {
+                          const checked = formData.chessTiebreaks.includes(opt.value);
+                          return (
+                            <div key={opt.value} className="flex items-center gap-2">
+                              <Checkbox
+                                id={`tb-${opt.value}`}
+                                checked={checked}
+                                onCheckedChange={(on) => {
+                                  setFormData((prev) => {
+                                    const next = on
+                                      ? [...prev.chessTiebreaks, opt.value]
+                                      : prev.chessTiebreaks.filter((t) => t !== opt.value);
+                                    return { ...prev, chessTiebreaks: next };
+                                  });
+                                }}
+                              />
+                              <Label htmlFor={`tb-${opt.value}`} className="font-normal">
+                                {opt.label}
+                              </Label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="description">Description</Label>

@@ -16,8 +16,14 @@ const PUBLIC_PLAYER_KEYS = [
   'profilePhotoUrl',
   'partnerProfilePhotoUrl',
   'selectedCategory',
+  'chessSectionId',
+  'chessRating',
+  'schoolOrClub',
+  'chessPlayerStatus',
   'updatedAt',
 ] as const;
+
+void PUBLIC_PLAYER_KEYS;
 
 export function publicPlayersRef(db: Firestore, tournamentId: string) {
   return collection(db, 'tournaments', tournamentId, 'publicPlayers');
@@ -41,6 +47,10 @@ export function toPublicPlayer(
     profilePhotoUrl: source.profilePhotoUrl?.trim() || undefined,
     partnerProfilePhotoUrl: source.partnerProfilePhotoUrl?.trim() || undefined,
     selectedCategory: (normalizeCategorySlug(source.selectedCategory) ?? source.selectedCategory) as CategoryType,
+    chessSectionId: source.chessSectionId,
+    chessRating: source.chessRating,
+    schoolOrClub: source.schoolOrClub,
+    chessPlayerStatus: source.chessPlayerStatus,
     updatedAt: new Date(),
   };
 }
@@ -55,6 +65,10 @@ export function publicPlayerWriteData(player: PublicPlayer): Record<string, unkn
   if (player.partnerName) data.partnerName = player.partnerName;
   if (player.profilePhotoUrl) data.profilePhotoUrl = player.profilePhotoUrl;
   if (player.partnerProfilePhotoUrl) data.partnerProfilePhotoUrl = player.partnerProfilePhotoUrl;
+  if (player.chessSectionId) data.chessSectionId = player.chessSectionId;
+  if (player.chessRating != null) data.chessRating = player.chessRating;
+  if (player.schoolOrClub) data.schoolOrClub = player.schoolOrClub;
+  if (player.chessPlayerStatus) data.chessPlayerStatus = player.chessPlayerStatus;
   return data;
 }
 

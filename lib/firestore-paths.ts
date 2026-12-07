@@ -15,6 +15,30 @@ export function tournamentMatchesRef(tournamentId: string) {
   return collection(db, 'tournaments', tournamentId, 'matches');
 }
 
+export function tournamentChessSectionsRef(tournamentId: string) {
+  return collection(db, 'tournaments', tournamentId, 'chessSections');
+}
+
+export function tournamentChessSectionRef(tournamentId: string, sectionId: string) {
+  return doc(db, 'tournaments', tournamentId, 'chessSections', sectionId);
+}
+
+export function tournamentChessRoundsRef(tournamentId: string) {
+  return collection(db, 'tournaments', tournamentId, 'chessRounds');
+}
+
+export function tournamentChessRoundRef(tournamentId: string, roundId: string) {
+  return doc(db, 'tournaments', tournamentId, 'chessRounds', roundId);
+}
+
+export function tournamentAuditLogRef(tournamentId: string) {
+  return collection(db, 'tournaments', tournamentId, 'auditLog');
+}
+
+export function tournamentStandingSnapshotsRef(tournamentId: string) {
+  return collection(db, 'tournaments', tournamentId, 'chessStandingSnapshots');
+}
+
 export function tournamentMatchRef(tournamentId: string, matchId: string) {
   return doc(db, 'tournaments', tournamentId, 'matches', matchId);
 }

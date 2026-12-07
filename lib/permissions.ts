@@ -14,6 +14,9 @@ export const PERMISSIONS = {
   'tournament.finance': { route: 'finance' },
   'tournament.users': { route: 'users' },
   'tournament.testimonials': { route: 'testimonials' },
+  'tournament.chess.pair': { route: 'matches', write: true },
+  'tournament.chess.approve': { route: 'matches', write: true },
+  'tournament.chess.round-control': { route: 'matches', write: true },
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -48,6 +51,28 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     isSystem: true,
   },
   {
+    slug: 'arbiter',
+    name: 'Arbiter',
+    description: 'Chess arbiter: enter results on assigned sections.',
+    permissions: ['tournament.matches', 'tournament.matches.write'],
+    isSystem: true,
+  },
+  {
+    slug: 'chief-arbiter',
+    name: 'Chief Arbiter',
+    description: 'Approve pairings, override with reason, close/reopen rounds, correct results.',
+    permissions: [
+      'tournament.matches',
+      'tournament.matches.write',
+      'tournament.results',
+      'tournament.players',
+      'tournament.chess.pair',
+      'tournament.chess.approve',
+      'tournament.chess.round-control',
+    ],
+    isSystem: true,
+  },
+  {
     slug: 'tournament-admin',
     name: 'Tournament Admin',
     description: 'Full access to manage an assigned tournament.',
@@ -64,6 +89,9 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
       'tournament.finance',
       'tournament.users',
       'tournament.testimonials',
+      'tournament.chess.pair',
+      'tournament.chess.approve',
+      'tournament.chess.round-control',
     ],
     isSystem: true,
   },
@@ -148,6 +176,15 @@ export const PERMISSION_GROUPS: {
     label: 'Teams',
     description: 'Team and pool management',
     permissions: [{ key: 'tournament.teams', label: 'Manage teams' }],
+  },
+  {
+    label: 'Chess operations',
+    description: 'Swiss pairing, approval, and round control',
+    permissions: [
+      { key: 'tournament.chess.pair', label: 'Generate pairings' },
+      { key: 'tournament.chess.approve', label: 'Approve and publish pairings' },
+      { key: 'tournament.chess.round-control', label: 'Close and reopen rounds' },
+    ],
   },
   {
     label: 'Assignments',
