@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { format, parseISO, isValid } from 'date-fns';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -52,6 +52,7 @@ export function DatePickerInput({
 }: DatePickerInputProps) {
   const generatedId = useId();
   const id = idProp ?? generatedId;
+  const [open, setOpen] = useState(false);
   const selected = parseDate(value);
   const minDate = parseDate(min ?? '');
   const maxDate = parseDate(max ?? '');
@@ -59,6 +60,11 @@ export function DatePickerInput({
     ...(minDate ? [{ before: minDate }] : []),
     ...(maxDate ? [{ after: maxDate }] : []),
   ];
+  // Prefer a past month for birthdates (max = today) so the year list is usable.
+  const emptyDefaultMonth =
+    maxDate && !selected
+      ? new Date(Math.min(maxDate.getFullYear(), new Date().getFullYear()) - 10, 0, 1)
+      : undefined;
 
   return (
     <div className={cn('space-y-2', className)}>
@@ -68,7 +74,14 @@ export function DatePickerInput({
           {required && ' *'}
         </Label>
       )}
-      <Popover onOpenChange={(open) => !open && onBlur?.()}>
+      <Popover
+        modal
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) onBlur?.();
+        }}
+      >
         <PopoverTrigger asChild>
           <Button
             id={id}
@@ -82,19 +95,27 @@ export function DatePickerInput({
             )}
           >
             <CalendarIcon className="mr-2 h-4 w-4 shrink-0 opacity-60" />
-            {selected ? format(selected, 'PPP') : placeholder}
+            {selected ? format(selected, 'dd/MM/yyyy') : placeholder}
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="z-[100] w-auto p-0" align="start">
+        <PopoverContent
+          className="z-[200] w-auto p-0"
+          align="start"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+        >
           <Calendar
             mode="single"
             selected={selected}
-            defaultMonth={selected}
+            defaultMonth={selected ?? emptyDefaultMonth}
             captionLayout="dropdown"
             disabled={disabledMatchers.length ? disabledMatchers : undefined}
             startMonth={minDate ?? new Date(new Date().getFullYear() - 80, 0)}
             endMonth={maxDate ?? new Date(new Date().getFullYear() + 5, 11)}
-            onSelect={(date) => onChange(date ? format(date, 'yyyy-MM-dd') : '')}
+            onSelect={(date) => {
+              onChange(date ? format(date, 'yyyy-MM-dd') : '');
+              setOpen(false);
+            }}
           />
         </PopoverContent>
       </Popover>

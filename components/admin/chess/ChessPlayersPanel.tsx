@@ -43,9 +43,14 @@ import {
 } from '@/lib/chess/operations';
 import { writeChessAudit } from '@/lib/chess/audit';
 import { upsertPublicPlayer } from '@/lib/public-players';
+import { ageFromDob, normalizeImportDob, parseTowerFlat } from '@/lib/player-import';
 import { ProfilePhotoUpload } from '@/components/ui/profile-photo-upload';
+import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { ChessPlayerAvatar } from '@/components/admin/chess/ChessPlayerAvatar';
 import { Link2, Pencil, Plus, Upload } from 'lucide-react';
+import { format } from 'date-fns';
+
+const TOWERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'P'] as const;
 
 const EMPTY_FORM = {
   name: '',
@@ -55,10 +60,36 @@ const EMPTY_FORM = {
   gender: 'male' as 'male' | 'female' | 'other',
   phone: '',
   email: '',
+  tower: '',
+  flatNumber: '',
   schoolOrClub: '',
   fideId: '',
   profilePhotoUrl: null as string | null,
 };
+
+/** Firestore rejects `undefined` field values — drop them before writes. */
+function withoutUndefined<T extends Record<string, unknown>>(data: T): T {
+  return Object.fromEntries(
+    Object.entries(data).filter(([, v]) => v !== undefined),
+  ) as T;
+}
+
+/** Match CSV section labels like "Open Category" to seeded sections ("Open"). */
+function findSectionForImport(
+  sections: ChessSection[],
+  sectionName: string,
+): ChessSection | undefined {
+  const raw = sectionName.trim().toLowerCase();
+  const slug = raw.replace(/\s+/g, '-');
+  const stripped = raw.replace(/\s+category$/, '').trim();
+  return sections.find(
+    (s) =>
+      s.name.toLowerCase() === raw ||
+      s.name.toLowerCase() === stripped ||
+      s.slug === slug ||
+      s.slug === stripped.replace(/\s+/g, '-'),
+  );
+}
 
 interface ChessPlayersPanelProps {
   tournament: Tournament;
@@ -77,6 +108,8 @@ function normalizeCsvRows(rows: CsvRow[], fields: string[] | undefined): CsvRow[
     category: 'section',
     agegroup: 'section',
     group: 'section',
+    selectcategorytoenroll: 'section',
+    categorytoenroll: 'section',
     dob: 'dateOfBirth',
     dateofbirth: 'dateOfBirth',
     birthdate: 'dateOfBirth',
@@ -87,6 +120,17 @@ function normalizeCsvRows(rows: CsvRow[], fields: string[] | undefined): CsvRow[
     school: 'schoolOrClub',
     club: 'schoolOrClub',
     schoolorclub: 'schoolOrClub',
+    tower: 'tower',
+    flat: 'flatNumber',
+    flatno: 'flatNumber',
+    flatnumber: 'flatNumber',
+    playerflatnumber: 'flatNumber',
+    emailaddress: 'email',
+    mobilenumberwhatsapp: 'phone',
+    mobilenumber: 'phone',
+    whatsapp: 'phone',
+    phone: 'phone',
+    email: 'email',
   };
   const mapKey = (raw: string) => {
     const key = raw.toLowerCase().replace(/[\s_-]+/g, '');
@@ -167,6 +211,9 @@ export function ChessPlayersPanel({
         r.name.toLowerCase().includes(q) ||
         (r.fideId ?? '').toLowerCase().includes(q) ||
         (r.schoolOrClub ?? '').toLowerCase().includes(q) ||
+        (r.tower ?? '').toLowerCase().includes(q) ||
+        (r.flatNumber ?? '').toLowerCase().includes(q) ||
+        `${r.tower ?? ''}${r.flatNumber ?? ''}`.toLowerCase().includes(q) ||
         (r.email ?? '').toLowerCase().includes(q)
       );
     });
@@ -195,6 +242,8 @@ export function ChessPlayersPanel({
       gender: reg.gender || 'male',
       phone: reg.phone || '',
       email: reg.email || '',
+      tower: reg.tower || '',
+      flatNumber: reg.flatNumber || '',
       schoolOrClub: reg.schoolOrClub || '',
       fideId: reg.fideId || '',
       profilePhotoUrl: reg.profilePhotoUrl || null,
@@ -227,11 +276,13 @@ export function ChessPlayersPanel({
             gender: form.gender,
             phone: form.phone || '',
             email: form.email || '',
+            tower: form.tower || '',
+            flatNumber: form.flatNumber.trim() || '',
             chessSectionId: form.sectionId,
             selectedCategory,
             chessRating: form.chessRating ? Number(form.chessRating) : undefined,
-            schoolOrClub: form.schoolOrClub || undefined,
-            fideId: form.fideId || undefined,
+            schoolOrClub: form.schoolOrClub.trim() || '',
+            fideId: form.fideId.trim() || '',
             profilePhotoUrl: form.profilePhotoUrl || '',
           },
         });
@@ -246,10 +297,10 @@ export function ChessPlayersPanel({
         }
         setMessage(`Updated ${form.name.trim()}`);
       } else {
+        const rating = form.chessRating ? Number(form.chessRating) : undefined;
         const payload: Partial<Registration> = {
           tournamentId: tournament.id,
           name: form.name.trim(),
-          dateOfBirth: form.dateOfBirth || undefined,
           age: form.dateOfBirth
             ? Math.max(
                 0,
@@ -263,27 +314,31 @@ export function ChessPlayersPanel({
           expertiseLevel: 'intermediate',
           selectedCategory,
           chessSectionId: form.sectionId,
-          chessRating: form.chessRating ? Number(form.chessRating) : undefined,
-          schoolOrClub: form.schoolOrClub || undefined,
-          fideId: form.fideId || undefined,
-          profilePhotoUrl: form.profilePhotoUrl || undefined,
           chessPlayerStatus: isLate ? 'late' : 'active',
-          ratingSnapshot: isLate
-            ? form.chessRating
-              ? Number(form.chessRating)
-              : undefined
-            : undefined,
           registrationStatus: 'approved',
           paymentStatus: 'paid',
           registrationCode: `CHESS-${Date.now().toString(36).toUpperCase()}`,
           registeredAt: new Date(),
           approvedAt: new Date(),
           approvedBy: user.id,
-          linkedUserId: linkUserId || undefined,
         };
+        if (form.dateOfBirth) payload.dateOfBirth = form.dateOfBirth;
+        if (rating != null && !Number.isNaN(rating)) payload.chessRating = rating;
+        if (form.tower) payload.tower = form.tower;
+        if (form.flatNumber.trim()) payload.flatNumber = form.flatNumber.trim();
+        if (form.schoolOrClub.trim()) payload.schoolOrClub = form.schoolOrClub.trim();
+        if (form.fideId.trim()) payload.fideId = form.fideId.trim();
+        if (form.profilePhotoUrl?.trim()) payload.profilePhotoUrl = form.profilePhotoUrl.trim();
+        if (isLate && rating != null && !Number.isNaN(rating)) payload.ratingSnapshot = rating;
+        if (linkUserId) payload.linkedUserId = linkUserId;
+
+        const writePayload = withoutUndefined({
+          ...payload,
+          createdAt: serverTimestamp(),
+        } as Record<string, unknown>);
         const ref = await addDoc(
           collection(db, 'tournaments', tournament.id, 'registrations'),
-          { ...payload, createdAt: serverTimestamp() },
+          writePayload,
         );
         await upsertPublicPlayer(db, tournament.id, ref.id, payload as Registration);
         await writeChessAudit({
@@ -363,11 +418,7 @@ export function ChessPlayersPanel({
             if (seen.has(extKey)) errors.push(`Row ${i + 2}: duplicate external id`);
             seen.add(extKey);
           }
-          const sectionMatch = sections.find(
-            (s) =>
-              s.name.toLowerCase() === section.toLowerCase() ||
-              s.slug === section.toLowerCase().replace(/\s+/g, '-'),
-          );
+          const sectionMatch = findSectionForImport(sections, section);
           if (section && !sectionMatch) errors.push(`Row ${i + 2}: unknown section "${section}"`);
         });
         setImportPreview({ rows, errors });
@@ -384,28 +435,31 @@ export function ChessPlayersPanel({
       for (const row of importPreview.rows) {
         const name = (row.name || row.Name || '').trim();
         const sectionName = (row.section || row.Section || '').trim();
-        const section = sections.find(
-          (s) =>
-            s.name.toLowerCase() === sectionName.toLowerCase() ||
-            s.slug === sectionName.toLowerCase().replace(/\s+/g, '-'),
-        );
+        const section = findSectionForImport(sections, sectionName);
         if (!section) continue;
+        const dob = normalizeImportDob(row.dateOfBirth || row.dob || '');
+        const schoolOrClub = (row.schoolOrClub || row.club || row.school || '').trim();
+        const fideId = (row.fideId || row.externalId || '').trim();
+        let tower = (row.tower || '').trim().toUpperCase();
+        let flatNumber = (row.flatNumber || row.flat || '').trim();
+        if (flatNumber && !tower) {
+          const parsed = parseTowerFlat(flatNumber);
+          if (parsed.tower) tower = parsed.tower;
+          flatNumber = parsed.flatNumber;
+        }
+        const rating = row.rating ? Number(row.rating) : undefined;
+        const asOf = tournament.startDate ? new Date(tournament.startDate) : new Date();
         const payload: Partial<Registration> = {
           tournamentId: tournament.id,
           name,
-          dateOfBirth: (row.dateOfBirth || row.dob || '').trim() || undefined,
-          age: 0,
+          age: dob ? ageFromDob(dob, asOf) ?? 0 : 0,
           gender: ((row.gender || 'other').toLowerCase() as Registration['gender']) || 'other',
           phone: (row.phone || '').trim(),
           email: (row.email || '').trim(),
           expertiseLevel: 'intermediate',
           selectedCategory: `chess-${section.slug}` as Registration['selectedCategory'],
           chessSectionId: section.id,
-          chessRating: row.rating ? Number(row.rating) : undefined,
-          schoolOrClub: (row.schoolOrClub || row.club || row.school || '').trim() || undefined,
-          fideId: (row.fideId || row.externalId || '').trim() || undefined,
           chessPlayerStatus: locked ? 'late' : 'active',
-          ratingSnapshot: locked && row.rating ? Number(row.rating) : undefined,
           registrationStatus: 'approved',
           paymentStatus: 'paid',
           registrationCode: `CHESS-${Date.now().toString(36).toUpperCase()}-${added}`,
@@ -413,9 +467,17 @@ export function ChessPlayersPanel({
           approvedAt: new Date(),
           approvedBy: user.id,
         };
+        if (dob) payload.dateOfBirth = dob;
+        if (rating != null && !Number.isNaN(rating)) payload.chessRating = rating;
+        if (tower) payload.tower = tower;
+        if (flatNumber) payload.flatNumber = flatNumber;
+        if (schoolOrClub) payload.schoolOrClub = schoolOrClub;
+        if (fideId) payload.fideId = fideId;
+        if (locked && rating != null && !Number.isNaN(rating)) payload.ratingSnapshot = rating;
+
         const ref = await addDoc(
           collection(db, 'tournaments', tournament.id, 'registrations'),
-          { ...payload, createdAt: serverTimestamp() },
+          withoutUndefined({ ...payload, createdAt: serverTimestamp() } as Record<string, unknown>),
         );
         await upsertPublicPlayer(db, tournament.id, ref.id, payload as Registration);
         added++;
@@ -586,7 +648,30 @@ export function ChessPlayersPanel({
           if (!open) setFormError(null);
         }}
       >
-        <DrawerContent side="right" className="max-w-md">
+        <DrawerContent
+          side="right"
+          className="max-w-md"
+          onPointerDownOutside={(event) => {
+            const target = event.target as HTMLElement | null;
+            if (
+              target?.closest(
+                '[data-slot="popover-content"], [data-slot="calendar"], [data-radix-popper-content-wrapper]',
+              )
+            ) {
+              event.preventDefault();
+            }
+          }}
+          onInteractOutside={(event) => {
+            const target = event.target as HTMLElement | null;
+            if (
+              target?.closest(
+                '[data-slot="popover-content"], [data-slot="calendar"], [data-radix-popper-content-wrapper]',
+              )
+            ) {
+              event.preventDefault();
+            }
+          }}
+        >
           <DrawerHeader className="flex-shrink-0 border-b">
             <DrawerTitle>
               {editingId ? 'Edit player' : locked ? 'Late entry' : 'Add player'}
@@ -629,14 +714,15 @@ export function ChessPlayersPanel({
               </Select>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label>Date of birth</Label>
-                <Input
-                  type="date"
-                  value={form.dateOfBirth}
-                  onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
-                />
-              </div>
+              <DatePickerInput
+                id="chess-player-dob"
+                label="Date of birth"
+                value={form.dateOfBirth}
+                onChange={(dateOfBirth) => setForm({ ...form, dateOfBirth })}
+                placeholder="dd/mm/yyyy"
+                max={format(new Date(), 'yyyy-MM-dd')}
+                className="space-y-2"
+              />
               <div className="space-y-2">
                 <Label>Rating</Label>
                 <Input
@@ -670,16 +756,54 @@ export function ChessPlayersPanel({
               <Label>Email</Label>
               <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>Tower</Label>
+                <Select
+                  value={form.tower || 'none'}
+                  onValueChange={(v) => setForm({ ...form, tower: v === 'none' ? '' : v })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Tower" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not set</SelectItem>
+                    {TOWERS.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        Tower {t}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Flat number</Label>
+                <Input
+                  value={form.flatNumber}
+                  onChange={(e) => setForm({ ...form, flatNumber: e.target.value })}
+                  placeholder="e.g. 206"
+                />
+              </div>
+            </div>
             <div className="space-y-2">
-              <Label>School / club</Label>
+              <Label>
+                School / club <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
               <Input
                 value={form.schoolOrClub}
                 onChange={(e) => setForm({ ...form, schoolOrClub: e.target.value })}
+                placeholder="Optional"
               />
             </div>
             <div className="space-y-2">
-              <Label>FIDE / external ID</Label>
-              <Input value={form.fideId} onChange={(e) => setForm({ ...form, fideId: e.target.value })} />
+              <Label>
+                FIDE / external ID <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Input
+                value={form.fideId}
+                onChange={(e) => setForm({ ...form, fideId: e.target.value })}
+                placeholder="Optional"
+              />
             </div>
             <div className="space-y-2 rounded-lg border p-3">
               <Label className="flex items-center gap-1.5">

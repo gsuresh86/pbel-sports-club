@@ -58,6 +58,12 @@ for (const slug of Object.keys(CATEGORY_LABELS)) {
   }
 }
 
+// Google Form / sheet labels
+addAlias('Open Category', 'chess-open');
+addAlias('open category', 'chess-open');
+addAlias('Under 9 Category', 'chess-under-9');
+addAlias('Under 13 Category', 'chess-under-13');
+
 /** Map labels / spaced names ("Boys Under 13") to the canonical category slug. */
 export function normalizeCategorySlug(value: string | undefined | null): CategoryType | undefined {
   if (!value) return undefined;

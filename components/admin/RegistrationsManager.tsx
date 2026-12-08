@@ -37,6 +37,7 @@ import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { parsePaymentRecipient, getInitials, cn } from '@/lib/utils';
 import { categoriesMatch, normalizeCategorySlug, countPublicListedPlayers } from '@/lib/categoryLabels';
+import { ageFromDob, normalizeImportDob, parseTowerFlat } from '@/lib/player-import';
 import {
   canAccessTournamentConsole,
   canAccessTournamentRoute,
@@ -910,31 +911,11 @@ export function RegistrationsManager({
 
   const initializeFieldMapping = (headers: string[]) => {
     const defaultMapping: Record<string, string> = {};
-    
-    // Auto-map common field names
-    headers.forEach(header => {
+
+    // Auto-map common field names (order matters — flat before name)
+    headers.forEach((header) => {
       const lowerHeader = header.toLowerCase().trim();
-      if (lowerHeader.includes('name') && !lowerHeader.includes('partner')) {
-        defaultMapping[header] = 'name';
-      } else if (lowerHeader.includes('email') && !lowerHeader.includes('partner')) {
-        defaultMapping[header] = 'email';
-      } else if (lowerHeader.includes('phone') && !lowerHeader.includes('partner')) {
-        defaultMapping[header] = 'phone';
-      } else if (lowerHeader.includes('age')) {
-        defaultMapping[header] = 'age';
-      } else if (lowerHeader.includes('gender')) {
-        defaultMapping[header] = 'gender';
-      } else if (lowerHeader.includes('tower')) {
-        defaultMapping[header] = 'tower';
-      } else if (lowerHeader.includes('flat')) {
-        defaultMapping[header] = 'flatNumber';
-      } else if (lowerHeader.includes('emergency')) {
-        defaultMapping[header] = 'emergencyContact';
-      } else if (lowerHeader.includes('level') || lowerHeader.includes('expertise')) {
-        defaultMapping[header] = 'expertiseLevel';
-      } else if (lowerHeader.includes('category')) {
-        defaultMapping[header] = 'selectedCategory';
-      } else if (lowerHeader.includes('partner') && lowerHeader.includes('name')) {
+      if (lowerHeader.includes('partner') && lowerHeader.includes('name')) {
         defaultMapping[header] = 'partnerName';
       } else if (lowerHeader.includes('partner') && lowerHeader.includes('phone')) {
         defaultMapping[header] = 'partnerPhone';
@@ -944,7 +925,47 @@ export function RegistrationsManager({
         defaultMapping[header] = 'partnerTower';
       } else if (lowerHeader.includes('partner') && lowerHeader.includes('flat')) {
         defaultMapping[header] = 'partnerFlatNumber';
-      } else if (lowerHeader.includes('payment') && lowerHeader.includes('reference')) {
+      } else if (
+        lowerHeader.includes('date of birth') ||
+        lowerHeader.includes('dateofbirth') ||
+        lowerHeader === 'dob' ||
+        lowerHeader.includes('birth')
+      ) {
+        defaultMapping[header] = 'dateOfBirth';
+      } else if (lowerHeader.includes('email')) {
+        defaultMapping[header] = 'email';
+      } else if (
+        lowerHeader.includes('phone') ||
+        lowerHeader.includes('mobile') ||
+        lowerHeader.includes('whatsapp')
+      ) {
+        defaultMapping[header] = 'phone';
+      } else if (lowerHeader.includes('flat')) {
+        defaultMapping[header] = 'flatNumber';
+      } else if (lowerHeader.includes('tower')) {
+        defaultMapping[header] = 'tower';
+      } else if (lowerHeader.includes('name')) {
+        defaultMapping[header] = 'name';
+      } else if (lowerHeader === 'age' || lowerHeader.endsWith(' age') || lowerHeader.startsWith('age ')) {
+        defaultMapping[header] = 'age';
+      } else if (lowerHeader.includes('gender')) {
+        defaultMapping[header] = 'gender';
+      } else if (lowerHeader.includes('emergency')) {
+        defaultMapping[header] = 'emergencyContact';
+      } else if (lowerHeader.includes('level') || lowerHeader.includes('expertise')) {
+        defaultMapping[header] = 'expertiseLevel';
+      } else if (
+        lowerHeader.includes('category') ||
+        lowerHeader.includes('enroll') ||
+        lowerHeader.includes('section')
+      ) {
+        defaultMapping[header] = 'selectedCategory';
+      } else if (
+        lowerHeader.includes('upi') ||
+        lowerHeader.includes('transaction') ||
+        lowerHeader.includes('gpay') ||
+        (lowerHeader.includes('payment') && lowerHeader.includes('reference'))
+      ) {
         defaultMapping[header] = 'paymentReference';
       } else if (lowerHeader.includes('payment') && lowerHeader.includes('method')) {
         defaultMapping[header] = 'paymentMethod';
@@ -959,26 +980,53 @@ export function RegistrationsManager({
   const validateImportData = () => {
     const errors: string[] = [];
     const preview: Record<string, unknown>[] = [];
+    const requiredFields = ['name', 'email', 'phone', 'gender', 'selectedCategory'];
 
     importData.forEach((row, index) => {
       const mappedRow: Record<string, unknown> = {};
       let hasErrors = false;
 
-      // Required fields validation
-      const requiredFields = ['name', 'email', 'phone', 'age', 'gender', 'expertiseLevel', 'selectedCategory'];
-      
-      requiredFields.forEach(field => {
-        const mappedField = Object.keys(fieldMapping).find(key => fieldMapping[key] === field);
-        if (mappedField && fieldMapping[mappedField] !== 'skip' && row[mappedField]) {
-          mappedRow[field] = row[mappedField];
-        } else {
+      // Copy every mapped CSV column (not only required fields)
+      Object.entries(fieldMapping).forEach(([csvCol, field]) => {
+        if (!field || field === 'skip') return;
+        const raw = row[csvCol];
+        if (raw == null || String(raw).trim() === '') return;
+        mappedRow[field] = String(raw).trim();
+      });
+
+      // Split combined flat values like C206 / L-1405
+      if (mappedRow.flatNumber && !mappedRow.tower) {
+        const parsed = parseTowerFlat(String(mappedRow.flatNumber));
+        if (parsed.tower) mappedRow.tower = parsed.tower;
+        mappedRow.flatNumber = parsed.flatNumber;
+      }
+
+      // Normalize / derive DOB → age
+      if (mappedRow.dateOfBirth) {
+        const iso = normalizeImportDob(String(mappedRow.dateOfBirth));
+        if (iso) mappedRow.dateOfBirth = iso;
+        if (mappedRow.age == null || mappedRow.age === '') {
+          const age = ageFromDob(String(mappedRow.dateOfBirth));
+          if (age != null) mappedRow.age = age;
+        }
+      }
+      if (mappedRow.age == null || mappedRow.age === '') {
+        mappedRow.age = 0;
+      }
+
+      // Expertise is optional — default for sports forms that omit it
+      if (!mappedRow.expertiseLevel) {
+        mappedRow.expertiseLevel = 'intermediate';
+      }
+
+      requiredFields.forEach((field) => {
+        if (!mappedRow[field]) {
           errors.push(`Row ${index + 1}: Missing required field "${field}"`);
           hasErrors = true;
         }
       });
 
-      // Data type validation
-      if (mappedRow.age && isNaN(Number(mappedRow.age))) {
+      if (mappedRow.age != null && mappedRow.age !== '' && isNaN(Number(mappedRow.age))) {
         errors.push(`Row ${index + 1}: Age must be a number`);
         hasErrors = true;
       }
@@ -988,29 +1036,43 @@ export function RegistrationsManager({
         hasErrors = true;
       }
 
-      // Gender validation
-      if (mappedRow.gender && typeof mappedRow.gender === 'string' && !['male', 'female', 'other'].includes(mappedRow.gender.toLowerCase())) {
+      if (
+        mappedRow.gender &&
+        typeof mappedRow.gender === 'string' &&
+        !['male', 'female', 'other'].includes(mappedRow.gender.toLowerCase())
+      ) {
         errors.push(`Row ${index + 1}: Gender must be male, female, or other`);
         hasErrors = true;
       }
 
-      // Expertise level validation
-      if (mappedRow.expertiseLevel && typeof mappedRow.expertiseLevel === 'string' && !['beginner', 'intermediate', 'advanced', 'expert'].includes(mappedRow.expertiseLevel.toLowerCase())) {
-        errors.push(`Row ${index + 1}: Expertise level must be beginner, intermediate, advanced, or expert`);
+      if (
+        mappedRow.expertiseLevel &&
+        typeof mappedRow.expertiseLevel === 'string' &&
+        !['beginner', 'intermediate', 'advanced', 'expert'].includes(
+          mappedRow.expertiseLevel.toLowerCase(),
+        )
+      ) {
+        errors.push(
+          `Row ${index + 1}: Expertise level must be beginner, intermediate, advanced, or expert`,
+        );
         hasErrors = true;
       }
 
-      // Add tournament ID
+      if (mappedRow.selectedCategory) {
+        const slug = normalizeCategorySlug(String(mappedRow.selectedCategory));
+        if (slug) mappedRow.selectedCategory = slug;
+      }
+
       mappedRow.tournamentId = selectedImportTournament;
       mappedRow.registrationStatus = 'pending';
-      mappedRow.paymentStatus = 'pending';
+      mappedRow.paymentStatus = mappedRow.paymentReference ? 'paid' : 'pending';
       mappedRow.registeredAt = new Date();
       mappedRow.registrationCode = `IMP-${Date.now()}-${index}`;
 
       preview.push({
         ...mappedRow,
         isValid: !hasErrors,
-        rowIndex: index + 1
+        rowIndex: index + 1,
       });
     });
 
@@ -1031,15 +1093,25 @@ export function RegistrationsManager({
       for (const row of validRows) {
         try {
           const selectedCategory = normalizeCategorySlug(String(row.selectedCategory ?? ''));
-          const registrationData = {
-            ...row,
-            age: parseInt(String(row.age)),
-            gender: String(row.gender).toLowerCase(),
-            expertiseLevel: String(row.expertiseLevel).toLowerCase(),
-            selectedCategory,
-            isResident: true, // Default to true for imported registrations
-            registeredAt: new Date(),
-          };
+          const {
+            isValid: _isValid,
+            rowIndex: _rowIndex,
+            ...rest
+          } = row;
+          const registrationData = Object.fromEntries(
+            Object.entries({
+              ...rest,
+              age: Number(row.age) || 0,
+              gender: String(row.gender).toLowerCase(),
+              expertiseLevel: String(row.expertiseLevel || 'intermediate').toLowerCase(),
+              selectedCategory,
+              dateOfBirth: row.dateOfBirth
+                ? normalizeImportDob(String(row.dateOfBirth))
+                : undefined,
+              isResident: true,
+              registeredAt: new Date(),
+            }).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+          );
 
           const regRef = await addDoc(collection(db, 'tournaments', String(row.tournamentId), 'registrations'), registrationData);
           const { upsertPublicPlayer } = await import('@/lib/public-players');
@@ -1604,12 +1676,13 @@ export function RegistrationsManager({
                             <SelectItem value="name">Name (Required)</SelectItem>
                             <SelectItem value="email">Email (Required)</SelectItem>
                             <SelectItem value="phone">Phone (Required)</SelectItem>
-                            <SelectItem value="age">Age (Required)</SelectItem>
+                            <SelectItem value="dateOfBirth">Date of Birth</SelectItem>
+                            <SelectItem value="age">Age (optional — from DOB)</SelectItem>
                             <SelectItem value="gender">Gender (Required)</SelectItem>
                             <SelectItem value="tower">Tower</SelectItem>
                             <SelectItem value="flatNumber">Flat Number</SelectItem>
                             <SelectItem value="emergencyContact">Emergency Contact</SelectItem>
-                            <SelectItem value="expertiseLevel">Expertise Level (Required)</SelectItem>
+                            <SelectItem value="expertiseLevel">Expertise Level (optional)</SelectItem>
                             <SelectItem value="selectedCategory">Category (Required)</SelectItem>
                             <SelectItem value="partnerName">Partner Name</SelectItem>
                             <SelectItem value="partnerPhone">Partner Phone</SelectItem>
@@ -1677,7 +1750,9 @@ export function RegistrationsManager({
                           <TableHead>Name</TableHead>
                           <TableHead>Email</TableHead>
                           <TableHead>Phone</TableHead>
+                          <TableHead>Date of Birth</TableHead>
                           <TableHead>Age</TableHead>
+                          <TableHead>Category</TableHead>
                           <TableHead>Gender</TableHead>
                           <TableHead>Status</TableHead>
                         </TableRow>
@@ -1689,7 +1764,9 @@ export function RegistrationsManager({
                             <TableCell>{String(row.name)}</TableCell>
                             <TableCell>{String(row.email)}</TableCell>
                             <TableCell>{String(row.phone)}</TableCell>
+                            <TableCell>{row.dateOfBirth ? String(row.dateOfBirth) : '—'}</TableCell>
                             <TableCell>{String(row.age)}</TableCell>
+                            <TableCell>{row.selectedCategory ? String(row.selectedCategory) : '—'}</TableCell>
                             <TableCell>{String(row.gender)}</TableCell>
                             <TableCell>
                               {row.isValid ? (
