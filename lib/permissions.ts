@@ -183,7 +183,7 @@ export const PERMISSION_GROUPS: {
     permissions: [
       { key: 'tournament.chess.pair', label: 'Generate pairings' },
       { key: 'tournament.chess.approve', label: 'Approve and publish pairings' },
-      { key: 'tournament.chess.round-control', label: 'Close and reopen rounds' },
+      { key: 'tournament.chess.round-control', label: 'Close, reopen, and delete rounds' },
     ],
   },
   {

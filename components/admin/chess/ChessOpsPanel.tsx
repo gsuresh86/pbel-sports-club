@@ -13,6 +13,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { useToast } from '@/components/ui/toast';
 import type {
   ChessPairingDraft,
   ChessRound,
@@ -68,15 +77,16 @@ interface ChessOpsPanelProps {
 
 export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPanelProps) {
   const { user } = useAuth();
+  const { toast, ToastViewport } = useToast();
   const invalidateTournament = useInvalidateTournament();
   const [sections, setSections] = useState<ChessSection[]>([]);
   const [rounds, setRounds] = useState<ChessRound[]>([]);
   const [sectionId, setSectionId] = useState<string>('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [reopenReason, setReopenReason] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [draftPairings, setDraftPairings] = useState<ChessPairingDraft[] | null>(null);
   const [teamParentId, setTeamParentId] = useState('');
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
@@ -172,20 +182,27 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
     [matches],
   );
 
-  const run = useCallback(async (fn: () => Promise<void>, ok: string) => {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await fn();
-      invalidateTournament(tournament.id);
-      setMessage(ok);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Operation failed');
-    } finally {
-      setBusy(false);
-    }
-  }, [invalidateTournament, tournament.id]);
+  const run = useCallback(
+    async (fn: () => Promise<string | void>, ok: string) => {
+      setBusy(true);
+      try {
+        const detail = await fn();
+        invalidateTournament(tournament.id);
+        const title = (typeof detail === 'string' && detail.trim()) || ok;
+        if (title) {
+          toast({ title, variant: 'success' });
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Operation failed';
+        if (msg !== 'Delete cancelled') {
+          toast({ title: 'Error', description: msg, variant: 'error' });
+        }
+      } finally {
+        setBusy(false);
+      }
+    },
+    [invalidateTournament, toast, tournament.id],
+  );
 
   const locked = !!tournament.registrationLockedAt;
   const format = chessFormatOf(tournament);
@@ -243,6 +260,7 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
 
   return (
     <div className="space-y-6 rounded-xl border bg-card p-4 md:p-6">
+      {ToastViewport}
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold">Chess operations</h2>
@@ -358,9 +376,7 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
                     actorId: user.id,
                     actorName: user.name,
                   });
-                  setMessage(
-                    `Draft round created (${draft.pairings.length} boards). Review and approve.`,
-                  );
+                  return `Draft round created (${draft.pairings.length} boards). Review and approve.`;
                 }, 'Swiss round drafted')
               }
             >
@@ -380,9 +396,7 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
                     actorId: user.id,
                     actorName: user.name,
                   });
-                  setMessage(
-                    `Drafted ${results.length} section(s): ${results.map((r) => `${r.boards} boards`).join(', ')}`,
-                  );
+                  return `Drafted ${results.length} section(s): ${results.map((r) => `${r.boards} boards`).join(', ')}`;
                 }, 'All sections paired')
               }
             >
@@ -404,7 +418,7 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
                   actorId: user.id,
                   actorName: user.name,
                 });
-                setMessage(`${n} Berger rounds drafted. Approve each to publish.`);
+                return `${n} Berger rounds drafted. Approve each to publish.`;
               }, 'Berger rounds drafted')
             }
           >
@@ -512,6 +526,19 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
             Force-close (chief)
           </Button>
         )}
+        {latestRound && (canRoundControl || isAdmin) && (
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={busy}
+            onClick={() => {
+              setDeleteReason('');
+              setDeleteDialogOpen(true);
+            }}
+          >
+            Delete round {latestRound.roundNumber}
+          </Button>
+        )}
       </div>
 
       {latestRound?.status === 'closed' && (
@@ -521,8 +548,85 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
         </div>
       )}
 
-      {message && <p className="text-sm text-emerald-600 dark:text-emerald-400">{message}</p>}
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <Dialog
+        open={deleteDialogOpen}
+        onOpenChange={(open) => {
+          setDeleteDialogOpen(open);
+          if (!open) setDeleteReason('');
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Delete round {latestRound?.roundNumber ?? ''}?
+            </DialogTitle>
+            <DialogDescription>
+              {(() => {
+                if (!latestRound) return 'This cannot be undone.';
+                const startedOrDone = matches.some(
+                  (m) =>
+                    (m.chessRoundId === latestRound.id ||
+                      (m.sectionId === latestRound.sectionId &&
+                        m.roundNumber === latestRound.roundNumber)) &&
+                    ((m.chessResult && m.chessResult !== 'unplayed') ||
+                      m.status === 'live' ||
+                      m.status === 'completed'),
+                );
+                return startedOrDone
+                  ? 'This removes all boards for this round, including started or completed results. Earlier rounds are kept. You can pair this round number again afterward.'
+                  : 'This removes the latest round and its boards for this section. You can pair this round number again afterward.';
+              })()}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="delete-round-reason">Reason (required)</Label>
+            <Input
+              id="delete-round-reason"
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="e.g. Wrong section paired; restart after results entered"
+              autoFocus
+            />
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setDeleteDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy || !deleteReason.trim() || !latestRound}
+              onClick={() =>
+                run(async () => {
+                  if (!user || !latestRound) throw new Error('Sign in required');
+                  // Dynamic import avoids Turbopack HMR leaving a stale named-export binding
+                  const { deleteChessRound } = await import('@/lib/chess/operations');
+                  if (typeof deleteChessRound !== 'function') {
+                    throw new Error('Delete round is unavailable — refresh the page and try again');
+                  }
+                  await deleteChessRound({
+                    tournamentId: tournament.id,
+                    roundId: latestRound.id,
+                    actorId: user.id,
+                    actorName: user.name,
+                    reason: deleteReason,
+                  });
+                  setDeleteReason('');
+                  setDraftPairings(null);
+                  setDeleteDialogOpen(false);
+                }, 'Round deleted')
+              }
+            >
+              {busy ? 'Deleting…' : `Delete round ${latestRound?.roundNumber ?? ''}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Editable draft pairings */}
       {latestRound?.status === 'draft' && draftPairings && (
@@ -662,7 +766,7 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
                     teamBPlayers: bPlayers,
                     actorId: user.id,
                   });
-                  setMessage(`Created ${n} board games`);
+                  return `Created ${n} board games`;
                 }, 'Board matches created')
               }
             >

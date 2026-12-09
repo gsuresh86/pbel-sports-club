@@ -37,8 +37,8 @@ import {
 import {
   tournamentChessRoundsRef,
   tournamentChessSectionsRef,
-  tournamentMatchesRef,
   tournamentMatchRef,
+  tournamentMatchesRef,
 } from '@/lib/firestore-paths';
 import { writeChessAudit } from '@/lib/chess/audit';
 import { resolveChessWinnerName } from '@/lib/chess/results';
@@ -546,6 +546,92 @@ export async function reopenChessRound(opts: {
     entityId: opts.roundId,
     reason: opts.reason,
   });
+}
+
+/**
+ * Delete the latest round for a section, including all board matches
+ * (even if results were entered). Earlier rounds are left intact so
+ * round numbers stay sequential for the next pairing.
+ */
+export async function deleteChessRound(opts: {
+  tournamentId: string;
+  roundId: string;
+  actorId: string;
+  actorName?: string;
+  reason: string;
+}): Promise<{ deletedMatches: number; roundNumber: number }> {
+  if (!opts.reason.trim()) throw new Error('Reason required to delete a round');
+
+  const { getDoc, deleteDoc } = await import('firebase/firestore');
+  const roundRef = doc(db, 'tournaments', opts.tournamentId, 'chessRounds', opts.roundId);
+  const snap = await getDoc(roundRef);
+  if (!snap.exists()) throw new Error('Round not found');
+  const round = { id: snap.id, ...snap.data() } as ChessRound;
+
+  // Only the latest round in the section may be deleted
+  const sectionRoundsSnap = await getDocs(
+    query(
+      tournamentChessRoundsRef(opts.tournamentId),
+      where('sectionId', '==', round.sectionId),
+    ),
+  );
+  let maxRound = 0;
+  sectionRoundsSnap.docs.forEach((d) => {
+    const n = (d.data() as ChessRound).roundNumber ?? 0;
+    if (n > maxRound) maxRound = n;
+  });
+  if ((round.roundNumber ?? 0) !== maxRound) {
+    throw new Error(
+      `Only the latest round (R${maxRound}) can be deleted. Delete newer rounds first.`,
+    );
+  }
+
+  const matches = (await loadSectionMatches(opts.tournamentId, round.sectionId)).filter(
+    (m) => m.chessRoundId === opts.roundId || m.roundNumber === round.roundNumber,
+  );
+
+  // Delete matches in batches of 400 (Firestore limit 500)
+  for (let i = 0; i < matches.length; i += 400) {
+    const chunk = matches.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const m of chunk) {
+      batch.delete(tournamentMatchRef(opts.tournamentId, m.id));
+    }
+    await batch.commit();
+  }
+
+  // Delete standing snapshots for this round
+  const snaps = await getDocs(
+    query(
+      collection(db, 'tournaments', opts.tournamentId, 'chessStandingSnapshots'),
+      where('roundId', '==', opts.roundId),
+    ),
+  );
+  for (let i = 0; i < snaps.docs.length; i += 400) {
+    const chunk = snaps.docs.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const d of chunk) batch.delete(d.ref);
+    await batch.commit();
+  }
+
+  await deleteDoc(roundRef);
+
+  await writeChessAudit({
+    tournamentId: opts.tournamentId,
+    actorId: opts.actorId,
+    actorName: opts.actorName,
+    action: 'round.delete',
+    entityType: 'chessRound',
+    entityId: opts.roundId,
+    reason: opts.reason,
+    before: {
+      roundNumber: round.roundNumber,
+      status: round.status,
+      matchesDeleted: matches.length,
+    },
+  });
+
+  return { deletedMatches: matches.length, roundNumber: round.roundNumber };
 }
 
 export async function saveChessResult(opts: {
