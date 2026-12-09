@@ -74,7 +74,7 @@ export function ChessRulesDialog({ tournament, triggerClassName }: ChessRulesDia
             <dd className="font-medium">
               {format === 'round-robin'
                 ? 'Berger round-robin'
-                : format === 'team-swiss'
+                : format === 'team'
                   ? 'Team Swiss'
                   : 'FIDE Dutch Swiss (C.04.3)'}
             </dd>
