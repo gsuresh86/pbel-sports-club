@@ -93,6 +93,7 @@ type TournamentFormData = {
   chessBoards: string;
   chessTimeControl: string;
   chessRuleset: string;
+  chessInitialColor: 'W' | 'B';
   chessTiebreaks: ChessTiebreak[];
 };
 
@@ -146,6 +147,7 @@ const emptyFormData = (): TournamentFormData => ({
   chessBoards: String(DEFAULT_CHESS_TOURNAMENT.chessBoards),
   chessTimeControl: DEFAULT_CHESS_TOURNAMENT.chessTimeControl,
   chessRuleset: CHESS_RULESET_LABEL,
+  chessInitialColor: DEFAULT_CHESS_TOURNAMENT.chessInitialColor ?? 'W',
   chessTiebreaks: [...DEFAULT_CHESS_TOURNAMENT.chessTiebreaks],
 });
 
@@ -190,6 +192,7 @@ function tournamentToFormData(tournament: Tournament): TournamentFormData {
     chessBoards: String(tournament.chessBoards ?? DEFAULT_CHESS_TOURNAMENT.chessBoards),
     chessTimeControl: tournament.chessTimeControl || DEFAULT_CHESS_TOURNAMENT.chessTimeControl,
     chessRuleset: tournament.chessRuleset || CHESS_RULESET_LABEL,
+    chessInitialColor: tournament.chessInitialColor || DEFAULT_CHESS_TOURNAMENT.chessInitialColor || 'W',
     chessTiebreaks: tournament.chessTiebreaks?.length
       ? [...tournament.chessTiebreaks]
       : [...DEFAULT_CHESS_TOURNAMENT.chessTiebreaks],
@@ -376,6 +379,7 @@ export function TournamentFormDrawer({
           chessBoards: parseInt(formData.chessBoards, 10) || 4,
           chessTimeControl: formData.chessTimeControl,
           chessRuleset: formData.chessRuleset || CHESS_RULESET_LABEL,
+          chessInitialColor: formData.chessInitialColor || 'W',
           chessTiebreaks: formData.chessTiebreaks.length
             ? formData.chessTiebreaks
             : ([...DEFAULT_CHESS_TOURNAMENT.chessTiebreaks] as ChessTiebreak[]),
@@ -861,6 +865,23 @@ export function TournamentFormDrawer({
                         value={formData.chessRuleset}
                         onChange={(e) => setFormData({ ...formData, chessRuleset: e.target.value })}
                       />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="chessInitialColor">Initial colour (Art. 5.1)</Label>
+                      <Select
+                        value={formData.chessInitialColor}
+                        onValueChange={(value: 'W' | 'B') =>
+                          setFormData({ ...formData, chessInitialColor: value })
+                        }
+                      >
+                        <SelectTrigger id="chessInitialColor">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="W">White (odd TPN)</SelectItem>
+                          <SelectItem value="B">Black (odd TPN)</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                     <div className="space-y-2 md:col-span-2">
                       <Label>Tie-break order</Label>

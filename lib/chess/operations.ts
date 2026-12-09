@@ -21,7 +21,13 @@ import type {
   Tournament,
 } from '@/types';
 import { DEFAULT_CHESS_SECTIONS } from '@/lib/chess/index';
-import { CHESS_RULESET_LABEL, generateDutchPairings, type DutchPlayerInput } from '@/lib/chess/dutch';
+import {
+  assignTournamentPairingNumbers,
+  CHESS_RULESET_LABEL,
+  generateDutchPairings,
+  type ChessInitialColor,
+  type DutchPlayerInput,
+} from '@/lib/chess/dutch';
 import { generateBergerRounds } from '@/lib/chess/berger';
 import {
   buildTeamBoardPairings,
@@ -193,22 +199,48 @@ export async function lockChessStartingList(opts: {
   actorId: string;
   actorName?: string;
   registrations: Registration[];
+  /** Article 5.1 initial-colour; default White if omitted */
+  initialColor?: ChessInitialColor;
 }): Promise<void> {
   const batch = writeBatch(db);
   const tournamentRef = doc(db, 'tournaments', opts.tournamentId);
+  const initialColor: ChessInitialColor = opts.initialColor ?? 'W';
   batch.update(tournamentRef, {
     registrationLockedAt: new Date(),
     registrationOpen: false,
+    chessInitialColor: initialColor,
+    chessRuleset: CHESS_RULESET_LABEL,
     updatedAt: new Date(),
   });
-  for (const reg of opts.registrations) {
-    if (reg.registrationStatus !== 'approved') continue;
-    const regRef = doc(db, 'tournaments', opts.tournamentId, 'registrations', reg.id);
-    batch.update(regRef, {
-      ratingSnapshot: reg.chessRating ?? null,
-      chessPlayerStatus: reg.chessPlayerStatus ?? 'active',
-    });
+
+  // Assign TPNs per section (Article 1.1)
+  const approved = opts.registrations.filter((r) => r.registrationStatus === 'approved');
+  const bySection = new Map<string, Registration[]>();
+  for (const reg of approved) {
+    const key = reg.chessSectionId || reg.selectedCategory || '_default';
+    if (!bySection.has(key)) bySection.set(key, []);
+    bySection.get(key)!.push(reg);
   }
+
+  for (const regs of bySection.values()) {
+    const numbered = assignTournamentPairingNumbers(
+      regs.map((r) => ({
+        id: r.id,
+        name: r.name,
+        rating: r.chessRating ?? 0,
+      })),
+    );
+    for (const p of numbered) {
+      const reg = regs.find((r) => r.id === p.id)!;
+      const regRef = doc(db, 'tournaments', opts.tournamentId, 'registrations', reg.id);
+      batch.update(regRef, {
+        ratingSnapshot: reg.chessRating ?? null,
+        chessPlayerStatus: reg.chessPlayerStatus ?? 'active',
+        chessTpn: p.tpn,
+      });
+    }
+  }
+
   await batch.commit();
   await writeChessAudit({
     tournamentId: opts.tournamentId,
@@ -217,6 +249,7 @@ export async function lockChessStartingList(opts: {
     action: 'registration.lock',
     entityType: 'tournament',
     entityId: opts.tournamentId,
+    after: { initialColor, sections: bySection.size },
   });
 }
 
@@ -228,6 +261,7 @@ function toDutchPlayers(regs: Registration[]): DutchPlayerInput[] {
       id: r.id,
       name: r.name,
       rating: r.ratingSnapshot ?? r.chessRating ?? 0,
+      tpn: r.chessTpn,
       status: r.chessPlayerStatus ?? 'active',
     }));
 }
@@ -297,6 +331,8 @@ export async function generateSwissRoundDraft(opts: {
     previousMatches: completedPrevious,
     roundNumber,
     sectionId: opts.section.id,
+    totalRounds: planned,
+    initialColor: opts.tournament.chessInitialColor ?? 'W',
   });
 
   const roundRef = await addDoc(tournamentChessRoundsRef(opts.tournament.id), {

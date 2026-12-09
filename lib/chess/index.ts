@@ -17,7 +17,8 @@ export const DEFAULT_CHESS_TOURNAMENT = {
   chessRounds: 5,
   chessBoards: 4,
   chessTimeControl: '15+10',
-  chessRuleset: 'FIDE-Dutch-C.04.3-2024',
+  chessRuleset: 'FIDE-Dutch-C.04.3-2026',
+  chessInitialColor: 'W' as const,
   chessTiebreaks: [
     'points',
     'buchholz',

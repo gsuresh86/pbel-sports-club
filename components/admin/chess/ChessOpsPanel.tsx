@@ -46,6 +46,7 @@ import {
 } from '@/lib/firestore-paths';
 import { useInvalidateTournament, useTournamentTeams } from '@/hooks/use-tournament-queries';
 import { ChessMatchesPanel } from '@/components/admin/chess/ChessMatchesPanel';
+import { ChessRulesDialog } from '@/components/admin/chess/ChessRulesDialog';
 import { RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -247,10 +248,14 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
           <h2 className="text-lg font-semibold">Chess operations</h2>
           <p className="text-sm text-muted-foreground">
             {format} · {tournament.chessTimeControl || 'time control TBD'} ·{' '}
-            {tournament.chessRuleset || 'FIDE-Dutch-C.04.3-2024'}
+            {tournament.chessRuleset || 'FIDE-Dutch-C.04.3-2026'}
+            {tournament.chessInitialColor
+              ? ` · initial ${tournament.chessInitialColor === 'W' ? 'White' : 'Black'}`
+              : ''}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <ChessRulesDialog tournament={tournament} />
           <Button
             type="button"
             variant="outline"

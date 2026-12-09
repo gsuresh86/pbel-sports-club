@@ -198,6 +198,11 @@ export interface Tournament {
   chessRuleset?: string;
   /** Chess-only: ordered tie-break methods */
   chessTiebreaks?: ChessTiebreak[];
+  /**
+   * Chess-only: initial colour from drawing of lots before round 1 (Article 5.1).
+   * Odd TPN receives this colour when Article 5.2.5 applies.
+   */
+  chessInitialColor?: 'W' | 'B';
   /** Chess-only: when the starting list was locked (ISO or Date) */
   registrationLockedAt?: Date | string | null;
   createdAt: Date;
@@ -353,6 +358,8 @@ export interface Registration {
   schoolOrClub?: string;
   /** Chess-only: rating snapshotted when starting list is locked */
   ratingSnapshot?: number;
+  /** Chess-only: Tournament Pairing Number assigned at starting-list lock (Article 1.1) */
+  chessTpn?: number;
   /** Chess-only: active / withdrawn / late after lock */
   chessPlayerStatus?: ChessPlayerStatus;
   /** Optional link from a signed-in user account to this registration */
