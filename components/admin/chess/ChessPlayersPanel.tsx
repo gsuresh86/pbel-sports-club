@@ -15,6 +15,7 @@ import {
 import Papa from 'papaparse';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -33,7 +34,8 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer';
-import type { ChessSection, Registration, Tournament, User } from '@/types';
+import { adminPillBadgeClass } from '@/components/admin/admin-list-table';
+import type { ChessPlayerStatus, ChessSection, Registration, Tournament, User } from '@/types';
 import { tournamentChessSectionsRef } from '@/lib/firestore-paths';
 import {
   ensureChessPlayerPublicProjection,
@@ -47,7 +49,21 @@ import { ageFromDob, normalizeImportDob, parseTowerFlat } from '@/lib/player-imp
 import { ProfilePhotoUpload } from '@/components/ui/profile-photo-upload';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { ChessPlayerAvatar } from '@/components/admin/chess/ChessPlayerAvatar';
+import { cn } from '@/lib/utils';
 import { Link2, Pencil, Plus, Upload } from 'lucide-react';
+
+function chessPlayerStatusBadgeClass(status: ChessPlayerStatus | string) {
+  switch (status) {
+    case 'active':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-100';
+    case 'late':
+      return 'bg-amber-50 text-amber-700 border-amber-100';
+    case 'withdrawn':
+      return 'bg-rose-50 text-rose-700 border-rose-100';
+    default:
+      return 'bg-slate-100 text-muted-foreground border-border';
+  }
+}
 import { format } from 'date-fns';
 
 const TOWERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'P'] as const;
@@ -607,7 +623,17 @@ export function ChessPlayersPanel({
                   <td className="p-2 font-medium">{r.name}</td>
                   <td className="p-2">{section?.name ?? r.selectedCategory}</td>
                   <td className="p-2 text-right tabular-nums">{r.chessRating ?? '—'}</td>
-                  <td className="p-2">{r.chessPlayerStatus ?? 'active'}</td>
+                  <td className="p-2">
+                    <Badge
+                      className={cn(
+                        adminPillBadgeClass,
+                        'capitalize',
+                        chessPlayerStatusBadgeClass(r.chessPlayerStatus ?? 'active'),
+                      )}
+                    >
+                      {r.chessPlayerStatus ?? 'active'}
+                    </Badge>
+                  </td>
                   <td className="p-2 text-xs text-muted-foreground">
                     {r.linkedUserId ? 'Yes' : '—'}
                   </td>
@@ -617,10 +643,16 @@ export function ChessPlayersPanel({
                         <Pencil className="h-3 w-3 mr-1" />
                         Edit
                       </Button>
-                      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setStatus(r, 'withdrawn')}>
-                        Withdraw
-                      </Button>
-                      {locked && (
+                      {(r.chessPlayerStatus ?? 'active') === 'withdrawn' ? (
+                        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setStatus(r, 'active')}>
+                          Activate
+                        </Button>
+                      ) : (
+                        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setStatus(r, 'withdrawn')}>
+                          Withdraw
+                        </Button>
+                      )}
+                      {locked && (r.chessPlayerStatus ?? 'active') !== 'late' && (
                         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setStatus(r, 'late')}>
                           Mark late
                         </Button>
