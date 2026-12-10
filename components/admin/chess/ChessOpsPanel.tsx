@@ -85,12 +85,14 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
   const [busy, setBusy] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
   const [reopenReason, setReopenReason] = useState('');
+  const [reopenDialogOpen, setReopenDialogOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [draftPairings, setDraftPairings] = useState<ChessPairingDraft[] | null>(null);
   const [teamParentId, setTeamParentId] = useState('');
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
   const [showAudit, setShowAudit] = useState(false);
+  const [matchesToolbarEl, setMatchesToolbarEl] = useState<HTMLDivElement | null>(null);
 
   const { data: teams = [] } = useTournamentTeams(tournament.id);
 
@@ -360,193 +362,240 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {format === 'swiss' && (
-          <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {format === 'swiss' && (
+            <>
+              <Button
+                type="button"
+                disabled={busy || !section || !(canPair || isAdmin)}
+                onClick={() =>
+                  run(async () => {
+                    if (!user || !section) throw new Error('Missing context');
+                    const draft = await generateSwissRoundDraft({
+                      tournament,
+                      section,
+                      registrations,
+                      actorId: user.id,
+                      actorName: user.name,
+                    });
+                    return `Draft round created (${draft.pairings.length} boards). Review and approve.`;
+                  }, 'Swiss round drafted')
+                }
+              >
+                Pair next Swiss round
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy || !(canPair || isAdmin)}
+                onClick={() =>
+                  run(async () => {
+                    if (!user) throw new Error('Sign in required');
+                    const results = await generateSwissForAllSections({
+                      tournament,
+                      sections: visibleSections,
+                      registrations,
+                      actorId: user.id,
+                      actorName: user.name,
+                    });
+                    return `Drafted ${results.length} section(s): ${results.map((r) => `${r.boards} boards`).join(', ')}`;
+                  }, 'All sections paired')
+                }
+              >
+                Pair all sections
+              </Button>
+            </>
+          )}
+          {format === 'round-robin' && (
             <Button
               type="button"
               disabled={busy || !section || !(canPair || isAdmin)}
               onClick={() =>
                 run(async () => {
                   if (!user || !section) throw new Error('Missing context');
-                  const draft = await generateSwissRoundDraft({
+                  const n = await generateBergerForSection({
                     tournament,
                     section,
                     registrations,
                     actorId: user.id,
                     actorName: user.name,
                   });
-                  return `Draft round created (${draft.pairings.length} boards). Review and approve.`;
-                }, 'Swiss round drafted')
+                  return `${n} Berger rounds drafted. Approve each to publish.`;
+                }, 'Berger rounds drafted')
               }
             >
-              Pair next Swiss round
+              Generate Berger rounds
             </Button>
+          )}
+          {latestRound && latestRound.status === 'draft' && (
             <Button
               type="button"
-              variant="secondary"
-              disabled={busy || !(canPair || isAdmin)}
+              disabled={busy || !(canApprove || isAdmin)}
+              onClick={() =>
+                run(async () => {
+                  if (!user || !section || !latestRound) throw new Error('Missing context');
+                  const changed =
+                    !!draftPairings &&
+                    JSON.stringify(draftPairings) !== JSON.stringify(latestRound.enginePairings);
+                  if (changed && !overrideReason.trim()) {
+                    throw new Error('Enter an override reason before publishing changed pairings');
+                  }
+                  if (changed && draftPairings) {
+                    await saveDraftPairings({
+                      tournamentId: tournament.id,
+                      roundId: latestRound.id,
+                      pairings: draftPairings,
+                      reason: overrideReason,
+                      actorId: user.id,
+                      actorName: user.name,
+                    });
+                  }
+                  await approveAndPublishRound({
+                    tournamentId: tournament.id,
+                    roundId: latestRound.id,
+                    section,
+                    registrations,
+                    venue: tournament.venue,
+                    actorId: user.id,
+                    actorName: user.name,
+                    overrideReason: changed ? overrideReason.trim() : undefined,
+                    overrides: changed ? draftPairings ?? undefined : undefined,
+                  });
+                }, `Round ${latestRound.roundNumber} published`)
+              }
+            >
+              Approve & publish round {latestRound.roundNumber}
+            </Button>
+          )}
+          {latestRound && latestRound.status === 'published' && (
+            <Button
+              type="button"
+              disabled={busy || !(canRoundControl || isAdmin)}
               onClick={() =>
                 run(async () => {
                   if (!user) throw new Error('Sign in required');
-                  const results = await generateSwissForAllSections({
-                    tournament,
-                    sections: visibleSections,
-                    registrations,
-                    actorId: user.id,
-                    actorName: user.name,
-                  });
-                  return `Drafted ${results.length} section(s): ${results.map((r) => `${r.boards} boards`).join(', ')}`;
-                }, 'All sections paired')
-              }
-            >
-              Pair all sections
-            </Button>
-          </>
-        )}
-        {format === 'round-robin' && (
-          <Button
-            type="button"
-            disabled={busy || !section || !(canPair || isAdmin)}
-            onClick={() =>
-              run(async () => {
-                if (!user || !section) throw new Error('Missing context');
-                const n = await generateBergerForSection({
-                  tournament,
-                  section,
-                  registrations,
-                  actorId: user.id,
-                  actorName: user.name,
-                });
-                return `${n} Berger rounds drafted. Approve each to publish.`;
-              }, 'Berger rounds drafted')
-            }
-          >
-            Generate Berger rounds
-          </Button>
-        )}
-        {latestRound && latestRound.status === 'draft' && (
-          <Button
-            type="button"
-            disabled={busy || !(canApprove || isAdmin)}
-            onClick={() =>
-              run(async () => {
-                if (!user || !section || !latestRound) throw new Error('Missing context');
-                const changed =
-                  !!draftPairings &&
-                  JSON.stringify(draftPairings) !== JSON.stringify(latestRound.enginePairings);
-                if (changed && !overrideReason.trim()) {
-                  throw new Error('Enter an override reason before publishing changed pairings');
-                }
-                if (changed && draftPairings) {
-                  await saveDraftPairings({
+                  await closeChessRound({
                     tournamentId: tournament.id,
                     roundId: latestRound.id,
-                    pairings: draftPairings,
-                    reason: overrideReason,
                     actorId: user.id,
                     actorName: user.name,
                   });
-                }
-                await approveAndPublishRound({
-                  tournamentId: tournament.id,
-                  roundId: latestRound.id,
-                  section,
-                  registrations,
-                  venue: tournament.venue,
-                  actorId: user.id,
-                  actorName: user.name,
-                  overrideReason: changed ? overrideReason.trim() : undefined,
-                  overrides: changed ? draftPairings ?? undefined : undefined,
-                });
-              }, `Round ${latestRound.roundNumber} published`)
-            }
-          >
-            Approve & publish round {latestRound.roundNumber}
-          </Button>
-        )}
-        {latestRound && latestRound.status === 'published' && (
-          <Button
-            type="button"
-            disabled={busy || !(canRoundControl || isAdmin)}
-            onClick={() =>
-              run(async () => {
-                if (!user) throw new Error('Sign in required');
-                await closeChessRound({
-                  tournamentId: tournament.id,
-                  roundId: latestRound.id,
-                  actorId: user.id,
-                  actorName: user.name,
-                });
-              }, `Round ${latestRound.roundNumber} closed (snapshot saved)`)
-            }
-          >
-            Close round {latestRound.roundNumber}
-          </Button>
-        )}
-        {latestRound && latestRound.status === 'closed' && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || !(canRoundControl || isAdmin) || !reopenReason.trim()}
-            onClick={() =>
-              run(async () => {
-                if (!user) throw new Error('Sign in required');
-                await reopenChessRound({
-                  tournamentId: tournament.id,
-                  roundId: latestRound.id,
-                  actorId: user.id,
-                  actorName: user.name,
-                  reason: reopenReason,
-                });
-              }, `Round ${latestRound.roundNumber} reopened`)
-            }
-          >
-            Reopen round
-          </Button>
-        )}
-        {latestRound && latestRound.status === 'published' && (canRoundControl || isAdmin) && (
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={busy}
-            onClick={() =>
-              run(async () => {
-                if (!user) throw new Error('Sign in required');
-                await closeChessRound({
-                  tournamentId: tournament.id,
-                  roundId: latestRound.id,
-                  actorId: user.id,
-                  actorName: user.name,
-                  force: true,
-                });
-              }, `Round ${latestRound.roundNumber} force-closed`)
-            }
-          >
-            Force-close (chief)
-          </Button>
-        )}
-        {latestRound && (canRoundControl || isAdmin) && (
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={busy}
-            onClick={() => {
-              setDeleteReason('');
-              setDeleteDialogOpen(true);
-            }}
-          >
-            Delete round {latestRound.roundNumber}
-          </Button>
-        )}
+                }, `Round ${latestRound.roundNumber} closed (snapshot saved)`)
+              }
+            >
+              Close round {latestRound.roundNumber}
+            </Button>
+          )}
+          {latestRound && latestRound.status === 'closed' && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !(canRoundControl || isAdmin)}
+              onClick={() => {
+                setReopenReason('');
+                setReopenDialogOpen(true);
+              }}
+            >
+              Reopen round
+            </Button>
+          )}
+          {latestRound && latestRound.status === 'published' && (canRoundControl || isAdmin) && (
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  if (!user) throw new Error('Sign in required');
+                  await closeChessRound({
+                    tournamentId: tournament.id,
+                    roundId: latestRound.id,
+                    actorId: user.id,
+                    actorName: user.name,
+                    force: true,
+                  });
+                }, `Round ${latestRound.roundNumber} force-closed`)
+              }
+            >
+              Force-close (chief)
+            </Button>
+          )}
+          {latestRound && (canRoundControl || isAdmin) && (
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy}
+              onClick={() => {
+                setDeleteReason('');
+                setDeleteDialogOpen(true);
+              }}
+            >
+              Delete round {latestRound.roundNumber}
+            </Button>
+          )}
+        </div>
+        <div ref={setMatchesToolbarEl} className="flex flex-wrap items-center gap-2" />
       </div>
 
-      {latestRound?.status === 'closed' && (
-        <div className="space-y-2">
-          <Label>Reopen reason</Label>
-          <Input value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} />
-        </div>
-      )}
+      <Dialog
+        open={reopenDialogOpen}
+        onOpenChange={(open) => {
+          setReopenDialogOpen(open);
+          if (!open) setReopenReason('');
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Reopen round {latestRound?.roundNumber ?? ''}?
+            </DialogTitle>
+            <DialogDescription>
+              The round will return to published so results can be corrected. A reason is required for the audit log.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="reopen-round-reason">Reason (required)</Label>
+            <Input
+              id="reopen-round-reason"
+              value={reopenReason}
+              onChange={(e) => setReopenReason(e.target.value)}
+              placeholder="e.g. Result entered on wrong board"
+              autoFocus
+            />
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setReopenDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={busy || !reopenReason.trim() || !latestRound}
+              onClick={() =>
+                run(async () => {
+                  if (!user || !latestRound) throw new Error('Sign in required');
+                  await reopenChessRound({
+                    tournamentId: tournament.id,
+                    roundId: latestRound.id,
+                    actorId: user.id,
+                    actorName: user.name,
+                    reason: reopenReason,
+                  });
+                  setReopenReason('');
+                  setReopenDialogOpen(false);
+                }, `Round ${latestRound?.roundNumber ?? ''} reopened`)
+              }
+            >
+              {busy ? 'Reopening…' : `Reopen round ${latestRound?.roundNumber ?? ''}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={deleteDialogOpen}
@@ -630,14 +679,22 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
 
       {/* Editable draft pairings */}
       {latestRound?.status === 'draft' && draftPairings && (
-        <div className="space-y-3">
-          <h3 className="font-medium">Draft pairings — Round {latestRound.roundNumber}</h3>
-          <p className="text-xs text-muted-foreground whitespace-pre-wrap">
-            {latestRound.engineNotes}
-          </p>
+        <div className="rounded-xl border bg-card p-4 space-y-4">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+            <h3 className="text-base font-semibold">
+              Draft pairings — Round {latestRound.roundNumber}
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {draftPairings.length} board{draftPairings.length === 1 ? '' : 's'} · review before publish
+            </p>
+          </div>
+
+          <EngineNotesBlock notes={latestRound.engineNotes} sectionName={section?.name} />
+
           <div className="space-y-2">
-            <Label>Override reason (required if you edit boards)</Label>
+            <Label htmlFor="override-reason">Override reason (required if you edit boards)</Label>
             <Input
+              id="override-reason"
               value={overrideReason}
               onChange={(e) => setOverrideReason(e.target.value)}
               placeholder="e.g. Colour swap on board 2 by arbiter request"
@@ -656,7 +713,7 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
               <tbody>
                 {draftPairings.map((p, idx) => (
                   <tr key={`${p.boardNumber}-${idx}`} className="border-t">
-                    <td className="p-2">{p.boardNumber}</td>
+                    <td className="p-2 tabular-nums font-medium">{p.boardNumber}</td>
                     <td className="p-2">
                       <Select
                         value={p.whitePlayerId}
@@ -803,6 +860,7 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
         sectionId={sectionId}
         onSectionIdChange={setSectionId}
         hideSectionPicker
+        toolbarContainer={matchesToolbarEl}
       />
 
       <div className="flex flex-wrap gap-2">
@@ -848,6 +906,139 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
             )}
           </ul>
         </div>
+      )}
+    </div>
+  );
+}
+
+type EngineNoteKind = 'meta' | 'bracket' | 'downfloat' | 'pab' | 'warning' | 'forced' | 'other';
+
+function classifyEngineNote(line: string): EngineNoteKind {
+  if (/^Ruleset\b/i.test(line)) return 'meta';
+  if (/^Bracket\b/i.test(line)) return 'bracket';
+  if (/^Downfloat\b/i.test(line)) return 'downfloat';
+  if (/^PAB\b/i.test(line)) return 'pab';
+  if (/^WARNING\b/i.test(line)) return 'warning';
+  if (/^Forced\b/i.test(line)) return 'forced';
+  return 'other';
+}
+
+function parseEngineMeta(header: string): { label: string; value: string }[] | null {
+  if (!/^Ruleset\b/i.test(header)) return null;
+  return header
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const ruleset = part.match(/^Ruleset\s+(.+)$/i);
+      if (ruleset) return { label: 'Ruleset', value: ruleset[1] };
+      const round = part.match(/^round\s+(.+)$/i);
+      if (round) return { label: 'Round', value: round[1] };
+      const section = part.match(/^section\s+(.+)$/i);
+      if (section) return { label: 'Section', value: section[1] };
+      const colour = part.match(/^initial-colour\s+(.+)$/i);
+      if (colour) {
+        return {
+          label: 'Initial colour',
+          value: colour[1] === 'W' ? 'White' : colour[1] === 'B' ? 'Black' : colour[1],
+        };
+      }
+      return { label: '', value: part };
+    });
+}
+
+function EngineNotesBlock({
+  notes,
+  sectionName,
+}: {
+  notes?: string | null;
+  sectionName?: string;
+}) {
+  const lines = (notes || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return null;
+
+  const [first, ...rest] = lines;
+  const meta = parseEngineMeta(first);
+  const detailLines = meta ? rest : lines;
+
+  return (
+    <div className="rounded-lg border bg-muted/20 p-3 space-y-3">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        Engine summary
+      </p>
+
+      {meta && (
+        <div className="flex flex-wrap gap-2">
+          {meta.map((item) => {
+            const value =
+              item.label === 'Section' && sectionName ? sectionName : item.value;
+            return (
+              <span
+                key={`${item.label}-${item.value}`}
+                className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1 text-xs"
+              >
+                {item.label ? (
+                  <span className="text-muted-foreground">{item.label}</span>
+                ) : null}
+                <span className="font-medium tabular-nums">{value}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {detailLines.length > 0 && (
+        <ul className="max-h-48 space-y-1.5 overflow-y-auto text-sm">
+          {detailLines.map((line, i) => {
+            const kind = classifyEngineNote(line);
+            const badge =
+              kind === 'bracket'
+                ? { label: 'Bracket', className: 'bg-slate-500/15 text-slate-700 dark:text-slate-300' }
+                : kind === 'downfloat'
+                  ? { label: 'Downfloat', className: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' }
+                  : kind === 'pab'
+                    ? { label: 'PAB', className: 'bg-sky-500/15 text-sky-800 dark:text-sky-300' }
+                    : kind === 'warning'
+                      ? { label: 'Warning', className: 'bg-rose-500/15 text-rose-700 dark:text-rose-300' }
+                      : kind === 'forced'
+                        ? { label: 'Forced', className: 'bg-violet-500/15 text-violet-800 dark:text-violet-300' }
+                        : null;
+            const body =
+              kind === 'bracket'
+                ? line.replace(/^Bracket\s+/i, '')
+                : kind === 'downfloat'
+                  ? line.replace(/^Downfloat\s+/i, '')
+                  : kind === 'pab'
+                    ? line.replace(/^PAB\s+/i, '')
+                    : kind === 'warning'
+                      ? line.replace(/^WARNING:\s*/i, '')
+                      : kind === 'forced'
+                        ? line.replace(/^Forced\s+/i, '')
+                        : line;
+
+            return (
+              <li
+                key={`${i}-${line}`}
+                className="flex items-start gap-2 rounded-md bg-background/70 px-2.5 py-1.5"
+              >
+                {badge ? (
+                  <span
+                    className={cn(
+                      'mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+                      badge.className,
+                    )}
+                  >
+                    {badge.label}
+                  </span>
+                ) : null}
+                <span className="min-w-0 leading-snug text-foreground/90">{body}</span>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

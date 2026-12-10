@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { onSnapshot, orderBy, query } from 'firebase/firestore';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -19,9 +20,15 @@ import { cn } from '@/lib/utils';
 import { useInvalidateTournament } from '@/hooks/use-tournament-queries';
 import { ChessColorIcon } from '@/components/admin/chess/ChessColorIcon';
 import { ChessPlayerAvatar } from '@/components/admin/chess/ChessPlayerAvatar';
-import { FileDown } from 'lucide-react';
+import {
+  ChessStandingsTable,
+  buildChessStandingsPdfHtml,
+} from '@/components/admin/chess/ChessStandingsTable';
+import { computeChessStandings } from '@/lib/chess/standings';
+import { FileDown, LayoutGrid, Trophy } from 'lucide-react';
 
 type BoardFilter = 'all' | 'pending' | 'completed';
+type PanelView = 'boards' | 'results';
 
 function escapeHtml(value: string): string {
   return value.replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -89,6 +96,8 @@ interface ChessMatchesPanelProps {
   sectionId?: string;
   onSectionIdChange?: (sectionId: string) => void;
   hideSectionPicker?: boolean;
+  /** Host element for Results / Export PDF (e.g. ops CTA row right side). */
+  toolbarContainer?: HTMLElement | null;
 }
 
 function whiteBlackSides(match: Match): {
@@ -375,6 +384,7 @@ export function ChessMatchesPanel({
   sectionId: controlledSectionId,
   onSectionIdChange,
   hideSectionPicker = false,
+  toolbarContainer = null,
 }: ChessMatchesPanelProps) {
   const { user } = useAuth();
   const invalidateTournament = useInvalidateTournament();
@@ -387,6 +397,7 @@ export function ChessMatchesPanel({
   const [search, setSearch] = useState('');
   const [roundTouched, setRoundTouched] = useState(false);
   const [knownMaxRound, setKnownMaxRound] = useState(0);
+  const [panelView, setPanelView] = useState<PanelView>('boards');
 
   const photoByPlayerId = useMemo(() => {
     const map = new Map<string, string | undefined>();
@@ -515,6 +526,37 @@ export function ChessMatchesPanel({
 
   const nextPending = roundMatches.find((m) => isPendingBoard(m));
 
+  const sectionRegs = useMemo(
+    () =>
+      registrations.filter(
+        (r) =>
+          r.registrationStatus === 'approved' &&
+          (r.chessSectionId === sectionId ||
+            (section && r.selectedCategory === `chess-${section.slug}`)),
+      ),
+    [registrations, sectionId, section],
+  );
+
+  const roundCount = useMemo(
+    () => sectionMatches.reduce((n, m) => Math.max(n, m.roundNumber ?? 0), 0),
+    [sectionMatches],
+  );
+
+  const standings = useMemo(
+    () =>
+      computeChessStandings({
+        players: sectionRegs.map((r) => ({
+          id: r.id,
+          name: r.name,
+          rating: r.ratingSnapshot ?? r.chessRating,
+          status: r.chessPlayerStatus,
+        })),
+        matches: sectionMatches,
+        tiebreaks: tournament.chessTiebreaks,
+      }),
+    [sectionRegs, sectionMatches, tournament.chessTiebreaks],
+  );
+
   const handleSave = async (match: Match, result: ChessResult) => {
     if (!user) throw new Error('Sign in required');
     await saveChessResult({
@@ -527,18 +569,7 @@ export function ChessMatchesPanel({
     invalidateTournament(tournament.id);
   };
 
-  const exportPairingsPdf = () => {
-    if (selectedRound <= 0 || selectedRoundBoards.length === 0) {
-      window.alert('No pairings to export for this round.');
-      return;
-    }
-    const html = buildChessPairingsPdfHtml({
-      title: tournament.name,
-      sectionName: section?.name ?? 'Section',
-      roundNumber: selectedRound,
-      matches: selectedRoundBoards,
-      ratingByPlayerId,
-    });
+  const openPrintWindow = (html: string) => {
     const win = window.open('', '_blank');
     if (!win) {
       window.alert('Allow popups to open the print / PDF view.');
@@ -547,6 +578,82 @@ export function ChessMatchesPanel({
     win.document.write(html);
     win.document.close();
   };
+
+  const exportPairingsPdf = () => {
+    if (selectedRound <= 0 || selectedRoundBoards.length === 0) {
+      window.alert('No pairings to export for this round.');
+      return;
+    }
+    openPrintWindow(
+      buildChessPairingsPdfHtml({
+        title: tournament.name,
+        sectionName: section?.name ?? 'Section',
+        roundNumber: selectedRound,
+        matches: selectedRoundBoards,
+        ratingByPlayerId,
+      }),
+    );
+  };
+
+  const exportStandingsPdf = () => {
+    if (standings.length === 0) {
+      window.alert('No standings to export for this section.');
+      return;
+    }
+    openPrintWindow(
+      buildChessStandingsPdfHtml({
+        title: tournament.name,
+        sectionName: section?.name ?? 'Section',
+        rows: standings,
+        roundCount,
+      }),
+    );
+  };
+
+  const toolbarButtons = (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-9"
+        onClick={() => setPanelView((v) => (v === 'results' ? 'boards' : 'results'))}
+      >
+        {panelView === 'results' ? (
+          <>
+            <LayoutGrid className="h-4 w-4 mr-1.5" />
+            Rounds
+          </>
+        ) : (
+          <>
+            <Trophy className="h-4 w-4 mr-1.5" />
+            Results
+          </>
+        )}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-9"
+        disabled={
+          panelView === 'results'
+            ? standings.length === 0
+            : selectedRound <= 0 || selectedRoundBoards.length === 0
+        }
+        onClick={panelView === 'results' ? exportStandingsPdf : exportPairingsPdf}
+      >
+        <FileDown className="h-4 w-4 mr-1.5" />
+        Export PDF
+      </Button>
+    </>
+  );
+
+  const toolbar: ReactNode = toolbarContainer
+    ? createPortal(toolbarButtons, toolbarContainer)
+    : (
+        <div className="flex flex-wrap items-center gap-2">{toolbarButtons}</div>
+      );
 
   return (
     <div className="space-y-4">
@@ -570,115 +677,119 @@ export function ChessMatchesPanel({
         </div>
       )}
 
+      {toolbarContainer ? toolbar : null}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">
-          {selectedRound > 0 ? `Round ${selectedRound} boards` : 'Boards'}
+          {panelView === 'results'
+            ? 'Standings'
+            : selectedRound > 0
+              ? `Round ${selectedRound} boards`
+              : 'Boards'}
         </h3>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-9"
-          disabled={selectedRound <= 0 || selectedRoundBoards.length === 0}
-          onClick={exportPairingsPdf}
-        >
-          <FileDown className="h-4 w-4 mr-1.5" />
-          Export PDF
-        </Button>
+        {!toolbarContainer ? toolbar : null}
       </div>
 
-      {roundNumbers.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {roundNumbers.map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => {
-                setSelectedRound(n);
-                setRoundTouched(true);
-              }}
-              className={cn(
-                'h-9 min-w-9 rounded-lg border px-3 text-sm font-semibold tabular-nums transition-colors',
-                selectedRound === n
-                  ? 'bg-foreground text-background border-foreground'
-                  : 'bg-card hover:bg-muted',
-              )}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
+      {panelView === 'results' ? (
+        <ChessStandingsTable rows={standings} roundCount={roundCount} />
       ) : (
-        <p className="text-sm text-muted-foreground">
-          No published rounds yet. Pair and approve a round above to enter results here.
-        </p>
-      )}
-
-      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-        <div className="flex rounded-lg border p-0.5 bg-muted/40 w-full sm:w-auto">
-          {(
-            [
-              ['all', 'All boards'],
-              ['pending', 'Pending'],
-              ['completed', 'Completed'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setFilter(value)}
-              className={cn(
-                'flex-1 sm:flex-none rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-                filter === value ? 'bg-card shadow-sm' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-1 gap-2">
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Find player / board…"
-            className="h-9"
-          />
-          {nextPending && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-9 shrink-0"
-              onClick={() => {
-                setFilter('pending');
-                document
-                  .getElementById(`chess-board-${nextPending.id}`)
-                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              }}
-            >
-              Next pending ↓
-            </Button>
+        <>
+          {roundNumbers.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {roundNumbers.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRound(n);
+                    setRoundTouched(true);
+                  }}
+                  className={cn(
+                    'h-9 min-w-9 rounded-lg border px-3 text-sm font-semibold tabular-nums transition-colors',
+                    selectedRound === n
+                      ? 'bg-foreground text-background border-foreground'
+                      : 'bg-card hover:bg-muted',
+                  )}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No published rounds yet. Pair and approve a round above to enter results here.
+            </p>
           )}
-        </div>
-      </div>
 
-      <div className="space-y-3">
-        {roundMatches.map((m) => (
-          <div key={m.id} id={`chess-board-${m.id}`}>
-            <BoardCard
-              match={m}
-              disabled={!canScore}
-              photoByPlayerId={photoByPlayerId}
-              onSave={(result) => handleSave(m, result)}
-            />
+          <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+            <div className="flex rounded-lg border p-0.5 bg-muted/40 w-full sm:w-auto">
+              {(
+                [
+                  ['all', 'All boards'],
+                  ['pending', 'Pending'],
+                  ['completed', 'Completed'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setFilter(value)}
+                  className={cn(
+                    'flex-1 sm:flex-none rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                    filter === value
+                      ? 'bg-card shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-1 gap-2">
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Find player / board…"
+                className="h-9"
+              />
+              {nextPending && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 shrink-0"
+                  onClick={() => {
+                    setFilter('pending');
+                    document
+                      .getElementById(`chess-board-${nextPending.id}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                >
+                  Next pending ↓
+                </Button>
+              )}
+            </div>
           </div>
-        ))}
-        {selectedRound > 0 && roundMatches.length === 0 && (
-          <p className="text-sm text-muted-foreground text-center py-8">
-            No boards match this filter for round {selectedRound}.
-          </p>
-        )}
-      </div>
+
+          <div className="space-y-3">
+            {roundMatches.map((m) => (
+              <div key={m.id} id={`chess-board-${m.id}`}>
+                <BoardCard
+                  match={m}
+                  disabled={!canScore}
+                  photoByPlayerId={photoByPlayerId}
+                  onSave={(result) => handleSave(m, result)}
+                />
+              </div>
+            ))}
+            {selectedRound > 0 && roundMatches.length === 0 && (
+              <p className="text-sm text-muted-foreground text-center py-8">
+                No boards match this filter for round {selectedRound}.
+              </p>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
