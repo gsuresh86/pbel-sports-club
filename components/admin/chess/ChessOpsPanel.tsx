@@ -56,6 +56,7 @@ import {
 import { useInvalidateTournament, useTournamentTeams } from '@/hooks/use-tournament-queries';
 import { ChessMatchesPanel } from '@/components/admin/chess/ChessMatchesPanel';
 import { ChessRulesDialog } from '@/components/admin/chess/ChessRulesDialog';
+import { computeChessStandings, formatPoints } from '@/lib/chess/standings';
 import { RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -164,6 +165,40 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
       ),
     [registrations, sectionId, section],
   );
+
+  /** Points before the draft round (current score entering this pairing). */
+  const draftScoreByPlayerId = useMemo(() => {
+    const roundNumber = latestRound?.roundNumber ?? 0;
+    const priorMatches = matches.filter(
+      (m) =>
+        m.sectionId === sectionId &&
+        (m.roundNumber ?? 0) > 0 &&
+        (m.roundNumber ?? 0) < roundNumber,
+    );
+    const rows = computeChessStandings({
+      players: sectionRegs.map((r) => ({
+        id: r.id,
+        name: r.name,
+        rating: r.ratingSnapshot ?? r.chessRating,
+        status: r.chessPlayerStatus,
+      })),
+      matches: priorMatches,
+      maxRound: roundNumber > 1 ? roundNumber - 1 : 0,
+      tiebreaks: tournament.chessTiebreaks,
+    });
+    const map = new Map<string, number>();
+    for (const row of rows) map.set(row.playerId, row.points);
+    for (const r of sectionRegs) {
+      if (!map.has(r.id)) map.set(r.id, 0);
+    }
+    return map;
+  }, [
+    latestRound?.roundNumber,
+    matches,
+    sectionId,
+    sectionRegs,
+    tournament.chessTiebreaks,
+  ]);
 
   useEffect(() => {
     if (latestRound?.status === 'draft' && latestRound.enginePairings) {
@@ -701,11 +736,14 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
             />
           </div>
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm min-w-[720px]">
+            <table className="w-full text-sm min-w-[820px]">
               <thead className="bg-muted/50">
                 <tr>
-                  <th className="p-2 text-left">Bd</th>
+                  <th className="p-2 text-left">#</th>
                   <th className="p-2 text-left">White</th>
+                  <th className="p-2 text-center w-14">Pts</th>
+                  <th className="p-2 text-center w-16">Result</th>
+                  <th className="p-2 text-center w-14">Pts</th>
                   <th className="p-2 text-left">Black</th>
                   <th className="p-2 text-left">Actions</th>
                 </tr>
@@ -725,11 +763,22 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
                         <SelectContent>
                           {sectionRegs.map((r) => (
                             <SelectItem key={r.id} value={r.id}>
-                              {r.name}
+                              {r.name} ({formatPoints(draftScoreByPlayerId.get(r.id) ?? 0)})
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
+                    </td>
+                    <td className="p-2 text-center tabular-nums font-semibold">
+                      {formatPoints(draftScoreByPlayerId.get(p.whitePlayerId) ?? 0)}
+                    </td>
+                    <td className="p-2 text-center tabular-nums text-muted-foreground">
+                      {p.isBye ? '1-0' : '—'}
+                    </td>
+                    <td className="p-2 text-center tabular-nums font-semibold">
+                      {p.isBye || !p.blackPlayerId
+                        ? '—'
+                        : formatPoints(draftScoreByPlayerId.get(p.blackPlayerId) ?? 0)}
                     </td>
                     <td className="p-2">
                       <Select
@@ -745,7 +794,7 @@ export function ChessOpsPanel({ tournament, registrations, matches }: ChessOpsPa
                           <SelectItem value="bye">BYE</SelectItem>
                           {sectionRegs.map((r) => (
                             <SelectItem key={r.id} value={r.id}>
-                              {r.name}
+                              {r.name} ({formatPoints(draftScoreByPlayerId.get(r.id) ?? 0)})
                             </SelectItem>
                           ))}
                         </SelectContent>

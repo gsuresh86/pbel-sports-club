@@ -72,18 +72,24 @@ export function ChessPairingPreview() {
             {PAIRINGS.map((p, i) => (
               <li
                 key={p.board}
-                className="grid grid-cols-[1.5rem_1fr_auto_1fr] items-center gap-2 text-xs sm:text-sm bg-muted/60 border border-border rounded-xl px-3 py-2"
+                className="grid grid-cols-[1.25rem_minmax(0,1fr)_1.75rem_auto_1.75rem_minmax(0,1fr)] items-center gap-1.5 text-xs sm:text-sm bg-muted/60 border border-border rounded-xl px-3 py-2"
               >
                 <span className="font-black text-muted-foreground">{p.board}</span>
                 <span className="flex items-center gap-1.5 min-w-0">
                   <span className="w-2.5 h-2.5 shrink-0 rounded-sm bg-white border border-slate-400" />
                   <span className="truncate font-semibold text-foreground">{p.white}</span>
                 </span>
+                <span className="text-center tabular-nums text-[11px] font-bold text-muted-foreground">
+                  {p.whitePts}
+                </span>
                 <span
-                  className="chess-result-in font-black tabular-nums text-violet-700 dark:text-violet-300 px-1"
+                  className="chess-result-in font-black tabular-nums text-violet-700 dark:text-violet-300 px-1 text-center"
                   style={{ animationDelay: `${600 + i * 450}ms` }}
                 >
                   {p.result}
+                </span>
+                <span className="text-center tabular-nums text-[11px] font-bold text-muted-foreground">
+                  {p.blackPts || '—'}
                 </span>
                 <span className="flex items-center justify-end gap-1.5 min-w-0">
                   <span

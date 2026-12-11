@@ -40,24 +40,31 @@ export function buildChessPairingsPdfHtml(opts: {
   sectionName: string;
   roundNumber: number;
   matches: Match[];
-  ratingByPlayerId?: Map<string, number | undefined>;
+  /** Score entering this round (Swiss Pts column). */
+  scoreByPlayerId?: Map<string, number>;
 }): string {
-  const { title, sectionName, roundNumber, matches, ratingByPlayerId } = opts;
+  const { title, sectionName, roundNumber, matches, scoreByPlayerId } = opts;
+  const scoreOf = (id: string | null | undefined) => {
+    if (!id || !scoreByPlayerId) return '—';
+    const pts = scoreByPlayerId.get(id) ?? 0;
+    // Export uses 0.5 (not ½), matching Swiss sheet style: 0, 0.5, 1, 1.5, …
+    return Number.isInteger(pts) ? String(pts) : pts.toFixed(1);
+  };
+  /** Export uses ASCII 0.5 (not ½) to match Swiss sheet style, e.g. 0.5-0.5. */
+  const exportResult = (raw: string) => raw.replaceAll('½', '0.5');
   const rows = matches
     .slice()
     .sort((a, b) => (a.boardNumber ?? 0) - (b.boardNumber ?? 0))
     .map((m) => {
       const { whiteId, whiteName, blackId, blackName } = whiteBlackSides(m);
       const isBye = m.player2Id === 'bye' || m.chessResult === 'bye';
-      const whiteRating = ratingByPlayerId?.get(whiteId);
-      const blackRating = blackId ? ratingByPlayerId?.get(blackId) : undefined;
-      const result = formatChessResult(m.chessResult) || '';
+      const result = exportResult(formatChessResult(m.chessResult) || '');
       return {
         board: String(m.boardNumber ?? '—'),
         white: whiteName,
-        whiteRating: whiteRating != null ? String(whiteRating) : '—',
+        whiteScore: scoreOf(whiteId),
         black: isBye ? 'BYE' : (blackName ?? '—'),
-        blackRating: isBye ? '—' : blackRating != null ? String(blackRating) : '—',
+        blackScore: isBye ? '—' : scoreOf(blackId),
         result: isBye && !result ? 'Bye' : result,
       };
     });
@@ -65,7 +72,7 @@ export function buildChessPairingsPdfHtml(opts: {
   const body = rows
     .map(
       (r) =>
-        `<tr><td>${escapeHtml(r.board)}</td><td>${escapeHtml(r.white)}</td><td>${escapeHtml(r.whiteRating)}</td><td>${escapeHtml(r.black)}</td><td>${escapeHtml(r.blackRating)}</td><td>${escapeHtml(r.result)}</td></tr>`,
+        `<tr><td>${escapeHtml(r.board)}</td><td>${escapeHtml(r.white)}</td><td>${escapeHtml(r.whiteScore)}</td><td>${escapeHtml(r.result)}</td><td>${escapeHtml(r.blackScore)}</td><td>${escapeHtml(r.black)}</td></tr>`,
     )
     .join('');
 
@@ -76,12 +83,12 @@ export function buildChessPairingsPdfHtml(opts: {
   table{width:100%;border-collapse:collapse;font-size:12px}
   th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}
   th{background:#f5f5f5;font-weight:600}
-  td:nth-child(1),td:nth-child(3),td:nth-child(5),td:nth-child(6){text-align:center}
+  td:nth-child(1),td:nth-child(3),td:nth-child(4),td:nth-child(5){text-align:center}
   @media print{body{padding:0} @page{margin:12mm}}
 </style></head><body>
 <h1>${escapeHtml(title)}</h1>
-<p>${escapeHtml(sectionName)} · Round ${roundNumber} · ${rows.length} board${rows.length === 1 ? '' : 's'} · printed ${new Date().toLocaleString('en-IN')}</p>
-<table><thead><tr><th>Bd</th><th>White</th><th>Rtng</th><th>Black</th><th>Rtng</th><th>Result</th></tr></thead>
+<p>${escapeHtml(sectionName)} · Round ${roundNumber} · ${rows.length} board${rows.length === 1 ? '' : 's'} · Pts = score entering this round · printed ${new Date().toLocaleString('en-IN')}</p>
+<table><thead><tr><th>#</th><th>White</th><th>Pts</th><th>Result</th><th>Pts</th><th>Black</th></tr></thead>
 <tbody>${body || '<tr><td colspan="6">No pairings for this round.</td></tr>'}</tbody></table>
 <script>window.onload=function(){window.print()}</script>
 </body></html>`;
@@ -237,11 +244,13 @@ function BoardCard({
   disabled,
   onSave,
   photoByPlayerId,
+  scoreByPlayerId,
 }: {
   match: Match;
   disabled?: boolean;
   onSave: (result: ChessResult) => Promise<void>;
   photoByPlayerId: Map<string, string | undefined>;
+  scoreByPlayerId: Map<string, number>;
 }) {
   const { whiteId, whiteName, blackId, blackName } = whiteBlackSides(match);
   const isBye = match.player2Id === 'bye' || match.chessResult === 'bye';
@@ -253,74 +262,108 @@ function BoardCard({
   const isDraw = completed && match.chessResult === 'draw';
   const whitePhoto = photoByPlayerId.get(whiteId);
   const blackPhoto = blackId ? photoByPlayerId.get(blackId) : undefined;
+  const formatCardPts = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  const whiteScore = formatCardPts(scoreByPlayerId.get(whiteId) ?? 0);
+  const blackScore = blackId ? formatCardPts(scoreByPlayerId.get(blackId) ?? 0) : null;
+  const cardResult =
+    match.chessResult === 'draw'
+      ? '0.5-0.5'
+      : (formatChessResult(match.chessResult) || '').replaceAll('½', '0.5');
 
   useEffect(() => {
     if (!completed) setEditing(false);
   }, [completed, match.chessResult]);
 
+  const showResultEntry = !isBye && (pending || editing);
+
   return (
-    <div className="rounded-xl border bg-card p-4 space-y-3 shadow-sm">
+    <div className="rounded-xl border bg-card px-3 py-2.5 space-y-2 shadow-sm">
+      {/* Row 1 — board + status + edit */}
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Board {String(match.boardNumber ?? '—').padStart(2, '0')}
-        </p>
-        {isBye ? (
-          <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">Bye</span>
-        ) : completed ? (
-          <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2.5 py-0.5 text-xs font-medium">
-            ✓ Result recorded
-          </span>
-        ) : (
-          <span className="rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2.5 py-0.5 text-xs font-medium">
-            ● Pending
-          </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground shrink-0">
+            Board {String(match.boardNumber ?? '—').padStart(2, '0')}
+          </p>
+          {isBye ? (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">Bye</span>
+          ) : completed && !editing ? (
+            <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2 py-0.5 text-[11px] font-medium">
+              ✓ Done
+            </span>
+          ) : (
+            <span className="rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[11px] font-medium">
+              ● Pending
+            </span>
+          )}
+        </div>
+        {!isBye && completed && !editing && (
+          <button
+            type="button"
+            className="text-xs font-medium text-primary hover:underline underline-offset-2 shrink-0"
+            disabled={disabled}
+            onClick={() => setEditing(true)}
+          >
+            Edit
+          </button>
+        )}
+        {editing && (
+          <button
+            type="button"
+            className="text-xs font-medium text-muted-foreground hover:text-foreground shrink-0"
+            onClick={() => setEditing(false)}
+          >
+            Cancel
+          </button>
         )}
       </div>
 
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+      {/* Row 2 — White | Result | Black (Pts on colour line) */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
         <div
           className={cn(
-            'min-w-0 text-left flex items-start gap-2 rounded-lg p-1.5 -m-1.5 transition-colors',
+            'min-w-0 text-left flex items-center gap-2 rounded-md px-1.5 py-1 transition-colors',
             winner === 'white' && 'bg-emerald-500/15 ring-1 ring-emerald-500/40',
             isDraw && 'bg-muted/60',
             winner === 'black' && 'opacity-60',
           )}
         >
-          <ChessPlayerAvatar name={whiteName} photoUrl={whitePhoto} size="md" />
+          <ChessPlayerAvatar name={whiteName} photoUrl={whitePhoto} size="sm" />
           <div className="min-w-0">
             <p
               className={cn(
-                'font-semibold truncate',
+                'text-sm font-semibold truncate leading-tight',
                 winner === 'white' && 'text-emerald-700 dark:text-emerald-400',
               )}
             >
               {whiteName}
-              {winner === 'white' && <span className="ml-1.5 text-[10px] font-bold uppercase">Win</span>}
+              {winner === 'white' && <span className="ml-1 text-[10px] font-bold uppercase">Win</span>}
             </p>
-            <p className="text-xs text-muted-foreground flex items-center gap-1">
-              <ChessColorIcon color="white" className="h-3.5 w-3.5" />
+            <p className="text-[11px] text-muted-foreground flex items-center gap-1 leading-tight">
+              <ChessColorIcon color="white" className="h-3 w-3" />
               White
+              <span className="tabular-nums font-bold text-foreground" title="Score entering this round">
+                · {whiteScore}
+              </span>
             </p>
           </div>
         </div>
-        <div className="text-center px-1">
+
+        <div className="text-center px-0.5 min-w-[2.75rem]">
           {completed && !editing ? (
-            <p className="text-lg font-bold tabular-nums whitespace-nowrap">
-              <span className={cn(winner === 'white' && 'text-emerald-700 dark:text-emerald-400')}>
-                {pts.white === 0.5 ? '½' : pts.white}
-              </span>
-              <span className="mx-1.5 text-muted-foreground font-normal">—</span>
-              <span className={cn(winner === 'black' && 'text-emerald-700 dark:text-emerald-400')}>
-                {pts.black === 0.5 ? '½' : pts.black}
-              </span>
+            <p className="text-base font-bold tabular-nums whitespace-nowrap leading-none">
+              {cardResult ||
+                `${pts.white === 0.5 ? '0.5' : pts.white}-${pts.black === 0.5 ? '0.5' : pts.black}`}
             </p>
+          ) : isBye ? (
+            <span className="text-sm font-semibold text-muted-foreground">1-0</span>
           ) : (
-            <span className="text-sm text-muted-foreground font-medium">vs</span>
+            <span className="text-xs text-muted-foreground font-medium">vs</span>
           )}
         </div>
+
         <div
           className={cn(
-            'min-w-0 text-right flex items-start justify-end gap-2 rounded-lg p-1.5 -m-1.5 transition-colors',
+            'min-w-0 text-right flex items-center justify-end gap-2 rounded-md px-1.5 py-1 transition-colors',
             winner === 'black' && 'bg-emerald-500/15 ring-1 ring-emerald-500/40',
             isDraw && 'bg-muted/60',
             winner === 'white' && 'opacity-60',
@@ -329,25 +372,28 @@ function BoardCard({
           <div className="min-w-0">
             <p
               className={cn(
-                'font-semibold truncate',
+                'text-sm font-semibold truncate leading-tight',
                 winner === 'black' && 'text-emerald-700 dark:text-emerald-400',
               )}
             >
-              {winner === 'black' && <span className="mr-1.5 text-[10px] font-bold uppercase">Win</span>}
+              {winner === 'black' && <span className="mr-1 text-[10px] font-bold uppercase">Win</span>}
               {blackName ?? 'Bye'}
             </p>
-            <p className="text-xs text-muted-foreground flex items-center justify-end gap-1">
+            <p className="text-[11px] text-muted-foreground flex items-center justify-end gap-1 leading-tight">
+              {blackScore != null && (
+                <span className="tabular-nums font-bold text-foreground" title="Score entering this round">
+                  {blackScore} ·
+                </span>
+              )}
               Black
-              <ChessColorIcon color="black" className="h-3.5 w-3.5" />
+              <ChessColorIcon color="black" className="h-3 w-3" />
             </p>
           </div>
-          <ChessPlayerAvatar name={blackName ?? 'Bye'} photoUrl={blackPhoto} size="md" />
+          <ChessPlayerAvatar name={blackName ?? 'Bye'} photoUrl={blackPhoto} size="sm" />
         </div>
       </div>
 
-      {isBye ? (
-        <p className="text-sm text-muted-foreground">Bye already awarded (1 point).</p>
-      ) : pending || editing ? (
+      {showResultEntry && (
         <ResultButtons
           match={match}
           disabled={disabled}
@@ -358,20 +404,6 @@ function BoardCard({
             setEditing(false);
           }}
         />
-      ) : (
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <p className="text-xs text-muted-foreground">
-            {formatChessResult(match.chessResult) || 'Standard result'}
-          </p>
-          <button
-            type="button"
-            className="text-sm font-medium text-primary hover:underline underline-offset-2"
-            disabled={disabled}
-            onClick={() => setEditing(true)}
-          >
-            Edit result
-          </button>
-        </div>
       )}
     </div>
   );
@@ -403,14 +435,6 @@ export function ChessMatchesPanel({
     const map = new Map<string, string | undefined>();
     for (const r of registrations) {
       map.set(r.id, r.profilePhotoUrl);
-    }
-    return map;
-  }, [registrations]);
-
-  const ratingByPlayerId = useMemo(() => {
-    const map = new Map<string, number | undefined>();
-    for (const r of registrations) {
-      map.set(r.id, r.ratingSnapshot ?? r.chessRating);
     }
     return map;
   }, [registrations]);
@@ -557,6 +581,28 @@ export function ChessMatchesPanel({
     [sectionRegs, sectionMatches, tournament.chessTiebreaks],
   );
 
+  /** Score entering the selected round (Pts next to names — same as Swiss pairing sheets). */
+  const scoreByPlayerId = useMemo(() => {
+    const priorMax = Math.max(0, selectedRound - 1);
+    const rows = computeChessStandings({
+      players: sectionRegs.map((r) => ({
+        id: r.id,
+        name: r.name,
+        rating: r.ratingSnapshot ?? r.chessRating,
+        status: r.chessPlayerStatus,
+      })),
+      matches: sectionMatches.filter((m) => (m.roundNumber ?? 0) <= priorMax),
+      maxRound: priorMax,
+      tiebreaks: tournament.chessTiebreaks,
+    });
+    const map = new Map<string, number>();
+    for (const row of rows) map.set(row.playerId, row.points);
+    for (const r of sectionRegs) {
+      if (!map.has(r.id)) map.set(r.id, 0);
+    }
+    return map;
+  }, [sectionRegs, sectionMatches, selectedRound, tournament.chessTiebreaks]);
+
   const handleSave = async (match: Match, result: ChessResult) => {
     if (!user) throw new Error('Sign in required');
     await saveChessResult({
@@ -590,7 +636,7 @@ export function ChessMatchesPanel({
         sectionName: section?.name ?? 'Section',
         roundNumber: selectedRound,
         matches: selectedRoundBoards,
-        ratingByPlayerId,
+        scoreByPlayerId,
       }),
     );
   };
@@ -778,6 +824,7 @@ export function ChessMatchesPanel({
                   match={m}
                   disabled={!canScore}
                   photoByPlayerId={photoByPlayerId}
+                  scoreByPlayerId={scoreByPlayerId}
                   onSave={(result) => handleSave(m, result)}
                 />
               </div>
